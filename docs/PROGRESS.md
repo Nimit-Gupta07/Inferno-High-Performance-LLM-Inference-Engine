@@ -1,0 +1,39 @@
+# Progress and handoffs
+
+[Plan](PLAN.md) · [Decision log](DECISIONS.md) · [Workflow](../AGENTS.md)
+
+Read the latest entries for each task and check open PRs and issues for work in flight. Append at the bottom. An entry supersedes earlier status only for the same task. Use UTC for new timestamps. Record both tracks separately to avoid overwriting a teammate's update.
+
+## Starting queue
+
+| Task | Track | Next deliverable | Depends on |
+| --- | --- | --- | --- |
+| M0-contract | Joint | Agree on manifest, request format, model revision and numerical tolerances | Review D-003 |
+| M0-fixture | Model | Export a short public prompt, token IDs, reference logits and a small tensor example | M0-contract for final format |
+| M0-loader | Systems | Create build target, loader, bounds checks and fixture test | M0-contract for final format |
+| M1-block | Model | Match one decoder layer at more than one position | M0-fixture and M0-loader |
+| M1-kernels | Systems | Test scalar kernels against known outputs | Synthetic examples can start immediately |
+
+Queue entries are proposed tasks, not assignments. Record claims in a visible issue or draft PR. Add further task IDs under the [milestones](PLAN.md) as work proceeds.
+
+## Entry format
+
+```md
+### YYYY-MM-DD HH:MM UTC | task ID | track | status
+- Branch / PR / tested SHA:
+- Changed files and behavior:
+- Checks run and results:
+- Decisions or blockers:
+- Next action and dependency:
+```
+
+Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED include reproducible evidence. If a test was skipped, give the reason.
+
+## History
+
+### 2026-12-26 | SETUP | Joint | PLANNED
+- Baseline: the repository was empty before the documentation bootstrap.
+- Scope: engineering plan, handoff workflow and initial decision record. No runtime, model weights or benchmark results are included.
+- Checks: documentation only. No executable tests exist at this baseline.
+- Open decisions: D-003 and D-004.
+- Next: resolve M0-contract together. The model track can inspect the checkpoint and the systems track can prepare a synthetic loader test in parallel.
