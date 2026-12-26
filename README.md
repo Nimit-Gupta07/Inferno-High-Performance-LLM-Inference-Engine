@@ -20,4 +20,18 @@ Check the latest `main` and open pull requests before starting. Progress entries
 2. Repeat a prompt with a different question. Show how many tokens the engine reused, how many it processed, and how long the first token took.
 3. Shrink the cache budget to force evictions. Replay the same requests under different policies, check the outputs and compare latency, memory and hit rates.
 
-The first milestone is a reproducible CPU baseline. Build and run commands will be added here when verified from a clean checkout.
+## Run the first systems checks
+
+The current implementation loads FP32 weights and runs scalar CPU kernels. Text generation is pending. See the [integration contract](docs/CONTRACT.md) for the model revision, exporter interface and next reference tests.
+
+Use CMake 3.20+, Ninja, a C++20 compiler and Python 3.9+. The tests use only the Python standard library. Run from the repository root.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+python tools/weights.py artifacts/tiny
+./build/inferno_inspect artifacts/tiny
+```
+
+Use `python3` if needed. The writer requires a fresh output directory. Reuse an existing fixture by skipping the writer command. The inspector should print `fixture tensors=2 bytes=36`. The interchange test also verifies the matrix-vector result `[1.5, -0.5]` and checks corrupt exports. No download is needed.

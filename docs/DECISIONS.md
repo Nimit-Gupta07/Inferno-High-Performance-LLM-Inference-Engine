@@ -30,3 +30,11 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - Evidence or review link:
 - Supersedes / affected tasks:
 ```
+
+## D-M0-v1 · Systems baseline · Accepted for initialization · 2026-12-26
+
+- Supersedes the open layout and build choices in D-003. This is the starting implementation for independent work. Model-side verification is pending.
+- Pin model and tokenizer to `12fd25f77366fa6b3b4b768ec3050bf629380bac`. Use C++20 spans, CMake 3.20+, Python 3.9+ and no external runtime dependencies for the first tests.
+- Store FP32 in contiguous row-major order with a versioned TSV manifest. A fixed profile keeps parsing and validation small. Supporting another architecture requires an explicit schema change.
+- Keep scalar math as the reference for later optimized paths. The [contract](CONTRACT.md) defines initial tolerances and the proposed JSON Lines interface. Transport implementation and real-model parity remain open.
+- Evidence: [systems task #1](https://github.com/Nimit-Gupta07/Inferno-High-Performance-LLM-Inference-Engine/issues/1), scalar and interchange tests. Affects M0-contract, M0-loader, M0-fixture and M1-kernels. D-004 remains proposed.

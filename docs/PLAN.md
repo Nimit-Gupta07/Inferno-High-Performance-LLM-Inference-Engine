@@ -28,9 +28,9 @@ Read actual values from the pinned checkpoint. Reject unsupported layouts with a
 
 **Python** prepares weights, applies the tokenizer and chat template, builds reference fixtures using Transformers in evaluation mode, decodes output IDs and runs benchmarks. **C++** loads weights, evaluates transformer layers, owns the KV state, samples tokens and emits timings. Keep Python and reference libraries outside timed inference. No external inference engine in the C++ forward pass.
 
-### Proposed integration contract for M0
+### Integration contract for M0
 
-The two tracks should settle these details together before building independent implementations. Record the agreed version in the decision log.
+Use the [v1 integration contract](CONTRACT.md) for the implemented weight layout and kernels. It also identifies the planned generation interface. See D-M0-v1 for the initial choices.
 
 - **Files:** versioned manifest with model revision, architecture, tensor names, dimensions, dtype, byte offset and length. Start with little-endian, contiguous FP32 values and row-major linear weights in `[out, in]` order. Reference tied weights once. Validate bounds, dimensions and missing tensors. Add scale metadata for INT8 later.
 - **Requests:** a nonempty list of token IDs, output limit, sampling options and optional cache settings. Apply special tokens exactly once in Python. Reject out-of-range IDs and context overflow before allocating cache space.

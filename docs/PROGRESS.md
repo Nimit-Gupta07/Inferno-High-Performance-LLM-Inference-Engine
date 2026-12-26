@@ -37,3 +37,11 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - Checks: documentation only. No executable tests exist at this baseline.
 - Open decisions: D-003 and D-004.
 - Next: resolve M0-contract together. The model track can inspect the checkpoint and the systems track can prepare a synthetic loader test in parallel.
+
+### 2026-12-26 10:15 UTC | M0-contract / M0-loader / M1-kernels | Systems | VERIFIED
+
+- Branch `systems/m0-loader`, base `b0d97ea`, issue #1. Verified locally on Windows with GCC 15.2, Ninja 1.13, CMake 4.2 and Python 3.13. See the issue for integration status.
+- Implemented [v1](CONTRACT.md), CMake, Python writer, C++ loader and inspector, dot product, matvec, RMSNorm and stable softmax. No model forward pass yet.
+- Ran `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure`. Both suites passed after correcting the expected parameter byte count. The tiny fixture produced [1.5, -0.5]. Invalid exports were rejected.
+- Additional smoke check: generated zero-valued FP32 buffers for all shapes in `model_shapes()`, wrote a temporary export and ran `inferno_inspect`. It loaded 272 tensors totaling 538,060,032 bytes. These were synthetic values. No pretrained weights were available locally.
+- Model track next: claim M0-fixture, implement the pinned exporter and reference comparisons using [the handoff](CONTRACT.md). Systems next: test kernel parity on model-sized inputs, then prepare per-layer KV storage and reset tests. Coordinate with M1-block before integrating.
