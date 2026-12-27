@@ -20,9 +20,22 @@ Check the latest `main` and open pull requests before starting. Progress entries
 2. Repeat a prompt with a different question. Show how many tokens the engine reused, how many it processed, and how long the first token took.
 3. Shrink the cache budget to force evictions. Replay the same requests under different policies, check the outputs and compare latency, memory and hit rates.
 
-## Run the first systems checks
-
 The current implementation loads FP32 weights and runs scalar CPU kernels. Text generation is pending. See the [integration contract](docs/CONTRACT.md) for the model revision, exporter interface and next reference tests.
+
+## Export the real model
+
+The exporter requires NumPy. Install it with `python -m pip install numpy`. To use the inspector in the second command, [build it first](#run-the-first-systems-checks).
+
+```sh
+python tools/export_model.py artifacts/smollm2-fp32
+./build/inferno_inspect artifacts/smollm2-fp32
+```
+
+The first command downloads the configuration and Safetensors checkpoint from the revision pinned in `tools/weights.py`. It converts the checkpoint to the Inferno FP32 format. The output directory must be new. The download is temporary and the export is about 538 MB. For an offline export, pass `--checkpoint PATH` pointing to a directory with the pinned `config.json` and `model.safetensors`. Verify the source of local files before using them. The exporter validates their structure but cannot establish their revision from their contents.
+
+The inspector should report `smollm2-135m-instruct tensors=272 bytes=538060032`. This confirms the weight layout can be loaded. Reference logits and text generation remain pending.
+
+## Run the first systems checks
 
 Use CMake 3.20+, Ninja, a C++20 compiler and Python 3.9+. The tests use only the Python standard library. Run from the repository root.
 

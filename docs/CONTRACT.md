@@ -1,12 +1,12 @@
 # M0 integration contract · v1
 
-This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. The executable today inspects weights. Generation and the reference exporter are next.
+This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. The executable today inspects weights. The checkpoint exporter is in [export_model.py](../tools/export_model.py). Generation and reference fixtures remain pending.
 
 ## Model track handoff
 
 1. Create a branch from current main after checking issue #1 and open PRs. Claim M0-fixture. Suggested files: `tools/export_model.py`, `tools/reference.py`, `tests/reference/` and later `src/model/`.
 2. Use [HuggingFaceTB/SmolLM2-135M-Instruct at revision 12fd25f](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac). Import `MODEL_ID` and `REVISION` from [tools/weights.py](../tools/weights.py) for the tokenizer, config and model. Check the architecture table in [PLAN.md](PLAN.md), tied embeddings, SiLU, bias-free projections and RoPE settings before conversion. Reject incompatible config. The writer validates names and shapes only.
-3. Use the existing writer. For a CPU PyTorch model, the adapter can look like this (illustrative, pending real-checkpoint validation).
+3. The exporter reads the pinned Safetensors checkpoint directly and uses the existing writer. For a CPU PyTorch model, an alternative adapter can look like this (illustrative).
 
 ```python
 from tools.weights import model_shapes, write_weights
