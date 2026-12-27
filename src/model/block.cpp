@@ -1,4 +1,5 @@
 #include "inferno/block.hpp"
+#include "layer_kv.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,9 +9,11 @@
 
 namespace inferno {
 namespace {
-constexpr std::size_t max_positions = 8192;
+using detail::max_positions;
+using detail::kv_width;
 constexpr std::size_t heads = 9, kv_heads = 3, head_size = 64;
-constexpr std::size_t width = heads * head_size, kv_width = kv_heads * head_size;
+constexpr std::size_t width = heads * head_size;
+static_assert(kv_width == kv_heads * head_size);
 constexpr std::size_t ffn_width = 1536;
 constexpr float epsilon = 1e-5f;
 
@@ -68,6 +71,11 @@ std::vector<float> embed_tokens(const Weights& weights, std::span<const int> ids
 }
 
 void decoder_block(const Weights& weights, std::size_t layer, Output hidden) {
+    detail::LayerKV scratch(hidden.size() / width);
+    detail::append_block(weights, layer, hidden, scratch);
+}
+
+void detail::append_block(const Weights& weights, std::size_t layer, Output hidden, LayerKV& kv) {
     if (hidden.empty() || hidden.size() % width || hidden.size() > max_positions * width)
         throw std::invalid_argument("invalid decoder input shape");
     const auto prefix = "model.layers." + std::to_string(layer) + ".";
@@ -83,13 +91,17 @@ void decoder_block(const Weights& weights, std::size_t layer, Output hidden) {
     const auto w_down = weight("mlp.down_proj");
 
     const auto count = hidden.size() / width;
-    std::vector<float> keys(count * kv_width), values(count * kv_width), scores(count);
+    const auto start = kv.size();
+    kv.extend(count);
+    auto keys = kv.keys(), values = kv.values();
+    std::vector<float> scores(kv.size());
     std::array<float, width> normalized, query, context, projected;
     std::array<float, ffn_width> gate, up;
-    for (std::size_t pos = 0; pos < count; ++pos) {
-        auto row = hidden.subspan(pos * width, width);
-        auto key = Output(keys).subspan(pos * kv_width, kv_width);
-        auto value = Output(values).subspan(pos * kv_width, kv_width);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto pos = start + i;
+        auto row = hidden.subspan(i * width, width);
+        auto key = keys.subspan(pos * kv_width, kv_width);
+        auto value = values.subspan(pos * kv_width, kv_width);
         rmsnorm(row, input_norm, epsilon, normalized);
         matvec(wq, normalized, query);
         matvec(wk, normalized, key);

@@ -78,11 +78,17 @@ The `inferno_block` diagnostic takes a weight directory as its argument and read
 
 ## M2 request interface
 
-Run `inferno_generate WEIGHTS_DIR`. Python handles the tokenizer and applies special tokens once. The process loads weights once, reads one JSON object per line from stdin, and writes one object per line to stdout. Each request starts at position zero with no KV cache. Only greedy sampling and cache off are supported. Both settings can be omitted. Empty prompts, IDs outside [0, 49152), nonpositive output limits and prompt plus output limits above 8192 return an `error` field. The process continues reading the next line.
+Run `inferno_generate WEIGHTS_DIR`. Python handles the tokenizer and applies special tokens once. The process loads weights once, reads one JSON object per line from stdin, and writes one object per line to stdout. Each request starts at position zero. Sampling is greedy. Set `cache` to `"kv"` to retain per-layer state through decode or `"off"` to recompute each prefix (default in C++ and JSON). The Python text wrapper explicitly selects `kv` by default. Empty prompts, IDs outside [0, 49152), nonpositive output limits and prompt plus output limits above 8192 return an `error` field. The process continues reading the next line.
 
 Example request: `{"input_ids":[11,24,31],"max_new_tokens":8,"sampling":"greedy","cache":"off"}`.
 
 The response contains `generated_ids` (including EOS 2 if selected), `stop_reason` (`eos` or `limit`), `prompt_tokens`, `reused_tokens` (zero) and three durations. From the start of [generate](../include/inferno/decoder.hpp), `prefill_ms` measures through the first vocabulary projection and `ttft_ms` through first token selection. `decode_ms` measures subsequent steps. Timings exclude loading, tokenization, JSON processing and printing. The CLI returns one complete response per request.
+
+### M3 cache fields
+
+Pass `CacheMode::kv` after the trace argument to `generate`. The first evaluation fills all 30 layers. Subsequent evaluations use the previous generated ID at the next absolute position. Every layer stores its own rotated keys and unrotated values. Nothing persists after a request, even on error.
+
+The JSON reply echoes `cache`. For P prompt tokens, G generated tokens and output limit L, `evaluated_tokens` is P + G - 1 with KV and G × P + G × (G - 1) / 2 without. The last generated ID is never fed back. `kv_tokens` counts live positions at completion, `kv_bytes` counts their FP32 payload at 46,080 bytes per position, and `kv_capacity_bytes` counts the reserved payload for P + L - 1 positions. All three are zero in off mode. These exclude scratch space, weights and allocator overhead. `reused_tokens` is reserved for cross-request prefix hits and stays zero in M3.
 
 ### Diagnostic traces
 

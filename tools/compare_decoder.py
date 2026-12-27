@@ -1,4 +1,4 @@
-"""Compare Inferno's uncached generation with the pinned PyTorch fixtures."""
+"""Compare Inferno generation with the pinned PyTorch fixtures."""
 
 import argparse
 import json
@@ -39,7 +39,8 @@ def compare(args, name, reference):
     if (expected["input_ids"].tolist() != ids or
             expected["generated_ids"].tolist() != case["generated_ids"]):
         raise ValueError(f"{name} token IDs differ from the committed reference")
-    request = {"input_ids": ids, "max_new_tokens": reference["settings"]["max_new_tokens"]}
+    request = {"input_ids": ids, "max_new_tokens": reference["settings"]["max_new_tokens"],
+               "cache": args.cache}
     with TemporaryDirectory() as directory:
         trace = Path(directory) / "decoder.f32"
         output = subprocess.check_output(
@@ -54,7 +55,7 @@ def compare(args, name, reference):
     generated = result["generated_ids"]
     print(f"{name}: {generated}, stop={result['stop_reason']}")
     if result["prompt_tokens"] != len(ids) or result["reused_tokens"] != 0:
-        raise ValueError("Unexpected token counts for uncached request")
+        raise ValueError("Unexpected prompt or cross-request reuse count")
     state_size = 31 * len(ids) * 576
     states = data[:state_size].reshape(31, len(ids), 576)
     logits = data[state_size:].reshape(len(generated), 49152)
@@ -85,6 +86,7 @@ def compare(args, name, reference):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
+    parser.add_argument("--cache", choices=("off", "kv"), default="off")
     parser.add_argument("--weights", type=Path, default=ROOT / "artifacts" / "smollm2-fp32")
     parser.add_argument("--all-layers", action="store_true",
                         help="Compare every prompt block from reference.py --all-layers")

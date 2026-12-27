@@ -19,8 +19,11 @@ Json handle(const inferno::Weights& weights, const Json& request, const inferno:
     if (!request.is_object() || !request.contains("input_ids") ||
         !request.contains("max_new_tokens"))
         throw std::invalid_argument("expected input_ids and max_new_tokens");
-    if (request.value("sampling", "greedy") != "greedy" || request.value("cache", "off") != "off")
-        throw std::invalid_argument("only greedy sampling with cache off is supported");
+    if (request.value("sampling", "greedy") != "greedy")
+        throw std::invalid_argument("only greedy sampling is supported");
+    const auto cache = request.value("cache", "off");
+    if (cache != "off" && cache != "kv")
+        throw std::invalid_argument("cache must be off or kv");
     const auto& input = request.at("input_ids");
     if (!input.is_array() || input.empty() || input.size() > 8192)
         throw std::invalid_argument("expected a nonempty input_ids array within context");
@@ -28,9 +31,13 @@ Json handle(const inferno::Weights& weights, const Json& request, const inferno:
     std::vector<int> ids;
     for (const auto& id : input)
         ids.push_back(integer(id, 0, 49151));
-    const auto result = inferno::generate(weights, ids, limit, trace);
+    const auto mode = cache == "kv" ? inferno::CacheMode::kv : inferno::CacheMode::off;
+    const auto result = inferno::generate(weights, ids, limit, trace, mode);
     return {{"generated_ids", result.generated_ids}, {"stop_reason", result.eos ? "eos" : "limit"},
             {"prompt_tokens", ids.size()}, {"reused_tokens", 0},
+            {"cache", cache}, {"evaluated_tokens", result.evaluated_tokens},
+            {"kv_tokens", result.kv_tokens}, {"kv_bytes", result.kv_bytes},
+            {"kv_capacity_bytes", result.kv_capacity_bytes},
             {"prefill_ms", result.prefill_ms}, {"ttft_ms", result.ttft_ms},
             {"decode_ms", result.decode_ms}};
 }

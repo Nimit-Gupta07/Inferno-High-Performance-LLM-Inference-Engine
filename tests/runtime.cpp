@@ -1,4 +1,5 @@
 #include "inferno/weights.hpp"
+#include "../src/model/layer_kv.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -51,6 +52,24 @@ void scalar() {
     rejects<std::invalid_argument>([&] { matvec(logits, x, out); });
 }
 
+void cache_bounds() {
+    using inferno::detail::LayerKV;
+    rejects<std::invalid_argument>([] { LayerKV zero(0); });
+    rejects<std::invalid_argument>([] { LayerKV large(8193); });
+    LayerKV layer(8192);
+    check(layer.size() == 0 && layer.capacity() == 8192, "empty layer");
+    layer.extend(1);
+    layer.keys()[0] = 1;
+    layer.values()[0] = 2;
+    layer.extend(8191);
+    layer.keys().back() = 3;
+    layer.values().back() = 4;
+    check(layer.keys().size() == 8192 * 192 && layer.keys()[0] == 1 &&
+          layer.values()[0] == 2 && layer.keys().back() == 3, "non-overlapping KV");
+    rejects<std::out_of_range>([&] { layer.extend(1); });
+    check(layer.size() == 8192 && layer.values().back() == 4, "overflow changed KV");
+}
+
 void interchange(const char* directory) {
     const inferno::Weights weights(directory);
     const auto w = weights.at("matrix");
@@ -66,9 +85,10 @@ void interchange(const char* directory) {
 
 int main(int argc, char** argv) {
     try {
-        if (argc == 1)
+        if (argc == 1) {
             scalar();
-        else
+            cache_bounds();
+        } else
             interchange(argv[1]);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

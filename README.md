@@ -20,7 +20,7 @@ Check the latest `main` and open pull requests before starting. Progress entries
 2. Repeat a prompt with a different question. Show how many tokens the engine reused, how many it processed, and how long the first token took.
 3. Shrink the cache budget to force evictions. Replay the same requests under different policies, check the outputs and compare latency, memory and hit rates.
 
-The C++ runtime executes all 30 SmolLM2 blocks, applies final RMSNorm and uses the embedding matrix to score the next token. Greedy decoding recomputes the full prefix until EOS or the requested limit. Python handles tokenization and text display.
+The C++ runtime executes all 30 SmolLM2 blocks, applies final RMSNorm and uses the embedding matrix to score the next token. Greedy decoding can retain keys and values for the current request. Sharing across requests is still planned. Python handles tokenization and text display.
 
 ## Generate text with Inferno
 
@@ -36,6 +36,17 @@ python tools/generate.py build/inferno_generate "What is the capital of France?"
 On Windows use `build/inferno_generate.exe`. The text command uses chat formatting and a limit of eight new tokens by default. Use `--plain` for text completion, `--max-new-tokens 16` for a longer reply or `--offline` if the tokenizer is cached. See the [JSON Lines interface](docs/CONTRACT.md#m2-request-interface) for direct token input.
 
 The CLI uses nlohmann/json. CMake looks for an installed header, then downloads a SHA-256 pinned copy of v3.12.0 into the build directory if needed. For an offline build, point `-DINFERNO_JSON_INCLUDE_DIR=...` at the directory containing `nlohmann/json.hpp`. Use `-DINFERNO_BUILD_CLI=OFF` to build the library and diagnostics without JSON.
+
+### Check the request-local KV cache
+
+The text wrapper defaults to `--cache kv`. Add `--stats` to see timings and KV memory, or `--cache off` for full recomputation. Direct JSON requests default to off for compatibility. Each request starts empty.
+
+```sh
+python tests/cache.py build/inferno_generate artifacts/smollm2-fp32
+python bench/decode.py build/inferno_generate --runs 3
+```
+
+The test compares complete FP32 traces, including every logit at each step, and checks isolation between requests. To include it in CTest, configure with `-DINFERNO_TEST_WEIGHTS=artifacts/smollm2-fp32`. The benchmark checks generated IDs and stop reasons, emits one JSON line per run and prints medians to stderr. Timing starts with token IDs already in memory. Decode throughput excludes the first token.
 
 ### Compare generation with PyTorch
 

@@ -54,3 +54,9 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 
 - Recompute the prefix per step. Use FP32 storage and double accumulation in scalar dot products to reduce [observed drift through the stack](PROGRESS.md). This choice may affect throughput and changes the scalar baseline for future comparisons.
 - Keep nlohmann/json in the CLI target only. The [C++ API](../include/inferno/decoder.hpp) accepts token IDs and optionally streams diagnostic tensors. The [trace format](CONTRACT.md#diagnostic-traces) allows full comparison without saving weights or large outputs in Git.
+
+## D-M3-kv · Request-scoped FP32 state · Accepted · 2026-12-28
+
+- Retain one bounded buffer per layer for a single generation call. Allocate for the prompt plus at most limit minus one feedback tokens. Only initialized rows through the current absolute position participate in attention.
+- The text wrapper enables KV by default. Preserve full-prefix execution for direct C++ and JSON callers and the reference comparator unless explicitly enabled. The same block math serves both modes.
+- [Trace parity](../tests/cache.py) and the [memory contract](CONTRACT.md#m3-cache-fields) cover local reuse. Shared prefix storage and eviction remain separate work under D-004.
