@@ -45,3 +45,11 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - Ran `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON`, `cmake --build build`, `ctest --test-dir build --output-on-failure`. Both suites passed after correcting the expected parameter byte count. The tiny fixture produced [1.5, -0.5]. Invalid exports were rejected.
 - Additional smoke check: generated zero-valued FP32 buffers for all shapes in `model_shapes()`, wrote a temporary export and ran `inferno_inspect`. It loaded 272 tensors totaling 538,060,032 bytes. These were synthetic values. No pretrained weights were available locally.
 - Model track next: claim M0-fixture, implement the pinned exporter and reference comparisons using [the handoff](CONTRACT.md). Systems next: test kernel parity on model-sized inputs, then prepare per-layer KV storage and reset tests. Coordinate with M1-block before integrating.
+
+### 2026-12-26 | M0-export | Model | ACTIVE
+
+- Branch `model/m0-export`, base `fc8d653`. Pending integration into `main`.
+- Added a NumPy exporter for the pinned Safetensors checkpoint, including architecture, tensor shape and payload checks. The exporter converts BF16 values to contiguous FP32 and uses the existing writer.
+- Ran `python tools/export_model.py artifacts/smollm2-fp32` against the pinned Hugging Face revision. It produced 272 tensors and a 538,060,032-byte payload.
+- C++ loading of the real export remains unconfirmed in this environment. CMake was unavailable and the installed MinGW compiler did not support C++20.
+- Next: load the export with a C++20 build, then produce the Python reference fixture and compare logits during model implementation.
