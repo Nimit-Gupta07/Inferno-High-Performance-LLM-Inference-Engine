@@ -30,6 +30,7 @@ def counts(request, response):
     capacity = n + request["max_new_tokens"] - 1 if cached else 0
     evaluated = live if cached else n * steps + steps * (steps - 1) // 2
     expected = dict(prompt_tokens=n, reused_tokens=0, cache=request.get("cache", "off"),
+                    threads=request.get("threads", 1),
                     evaluated_tokens=evaluated, kv_tokens=live, kv_bytes=KV_BYTES * live,
                     kv_capacity_bytes=KV_BYTES * capacity)
     for field, value in expected.items():
@@ -65,12 +66,18 @@ def main():
         check(cached["generated_ids"] == full["generated_ids"], f"{name}: cached IDs")
         check(cached["stop_reason"] == full["stop_reason"], f"{name}: cached stop")
         check(actual == baseline, f"{name}: prompt states or per-step logits changed")
+        if full["max_threads"] > 1:
+            threads = min(4, full["max_threads"])
+            parallel, threaded = trace(command, dict(request, cache="kv", threads=threads))
+            check(parallel["generated_ids"] == full["generated_ids"], f"{name}: threaded IDs")
+            check(parallel["stop_reason"] == full["stop_reason"], f"{name}: threaded stop")
+            check(threaded == baseline, f"{name}: threaded states or logits changed")
         print(f"{name}: identical prompt states, logits, IDs and stop", flush=True)
 
     a = dict(input_ids=[504], max_new_tokens=3, cache="kv")
     b = dict(input_ids=[314, 314, 314], max_new_tokens=1, cache="kv")
     invalid = [dict(a, cache="unknown"), dict(a, input_ids=[]), dict(a, input_ids=[49152]),
-               dict(a, max_new_tokens=8192)]
+               dict(a, max_new_tokens=8192), dict(a, threads=0), dict(a, threads=1.5)]
     valid = [a, b, a, dict(input_ids=a["input_ids"], max_new_tokens=3)]
     replies = run(command, [a, *invalid, *valid[1:]])
     check(all("error" in r for r in replies[1:1 + len(invalid)]), "invalid request accepted")
@@ -80,6 +87,11 @@ def main():
     check(results[0]["generated_ids"] == results[2]["generated_ids"]
           == results[3]["generated_ids"], "KV state escaped a request")
     check(results[1]["decode_ms"] == 0, "one-token request has a decode phase")
+    threads = min(4, results[0]["max_threads"])
+    uncached = dict(valid[-1], threads=threads)
+    reply, = run(command, [uncached])
+    counts(uncached, reply)
+    check(reply["generated_ids"] == results[0]["generated_ids"], "threaded uncached IDs")
 
 
 if __name__ == "__main__":

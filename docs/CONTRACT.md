@@ -90,6 +90,12 @@ Pass `CacheMode::kv` after the trace argument to `generate`. The first evaluatio
 
 The JSON reply echoes `cache`. For P prompt tokens, G generated tokens and output limit L, `evaluated_tokens` is P + G - 1 with KV and G × P + G × (G - 1) / 2 without. The last generated ID is never fed back. `kv_tokens` counts live positions at completion, `kv_bytes` counts their FP32 payload at 46,080 bytes per position, and `kv_capacity_bytes` counts the reserved payload for P + L - 1 positions. All three are zero in off mode. These exclude scratch space, weights and allocator overhead. `reused_tokens` is reserved for cross-request prefix hits and stays zero in M3.
 
+### M4 threading
+
+The optional integer `threads` defaults to 1. It must be between 1 and `inferno::max_threads()`. The response reports the requested count and this upper bound as `threads` and `max_threads`. Invalid values return an error without changing subsequent requests. OpenMP may use fewer workers depending on its runtime settings. Builds with no OpenMP support accept only 1.
+
+Pass the count as the last parameter of `generate`, `decoder_block` or `matvec`. It affects independent projection rows, including the tied output head. Each row keeps its original double-precision accumulation order. Matrices below 65,536 elements or with fewer rows than requested workers use the serial loop. No OpenMP settings are mutated between requests.
+
 ### Diagnostic traces
 
 With `--trace NEW_FILE`, the process handles one request and writes contiguous little-endian FP32 values. The first 30 arrays each have shape [prompt length, 576] in layer order. The next array has the same shape after final RMSNorm. Each generated token then contributes one row of 49,152 logits. Trace I/O affects timings.

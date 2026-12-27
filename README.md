@@ -48,6 +48,17 @@ python bench/decode.py build/inferno_generate --runs 3
 
 The test compares complete FP32 traces, including every logit at each step, and checks isolation between requests. To include it in CTest, configure with `-DINFERNO_TEST_WEIGHTS=artifacts/smollm2-fp32`. The benchmark checks generated IDs and stop reasons, emits one JSON line per run and prints medians to stderr. Timing starts with token IDs already in memory. Decode throughput excludes the first token.
 
+### Run CPU projections on multiple threads
+
+With OpenMP available, choose the number of threads per request. The default is one. Try four threads on a machine with at least four logical CPUs.
+
+```sh
+python tools/generate.py build/inferno_generate "What is the capital of France?" --cache kv --threads 4 --stats
+python bench/decode.py build/inferno_generate --cache kv --threads 1 2 4 --runs 3
+```
+
+The JSON reply reports the requested `threads` and supported `max_threads`. A build without OpenMP accepts one thread only. Use `-DINFERNO_OPENMP=OFF` for that build. To reproduce the local comparisons see the [CPU benchmark notes](bench/README.md).
+
 ### Compare generation with PyTorch
 
 The commands below recreate both public prompt fixtures and compare all prompt positions after 30 blocks, final normalization, the 49,152 scores at each generation step, token IDs and stop reasons.

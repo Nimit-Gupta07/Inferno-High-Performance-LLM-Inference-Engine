@@ -70,12 +70,13 @@ std::vector<float> embed_tokens(const Weights& weights, std::span<const int> ids
     return hidden;
 }
 
-void decoder_block(const Weights& weights, std::size_t layer, Output hidden) {
+void decoder_block(const Weights& weights, std::size_t layer, Output hidden, int threads) {
     detail::LayerKV scratch(hidden.size() / width);
-    detail::append_block(weights, layer, hidden, scratch);
+    detail::append_block(weights, layer, hidden, scratch, threads);
 }
 
-void detail::append_block(const Weights& weights, std::size_t layer, Output hidden, LayerKV& kv) {
+void detail::append_block(const Weights& weights, std::size_t layer, Output hidden,
+                          LayerKV& kv, int threads) {
     if (hidden.empty() || hidden.size() % width || hidden.size() > max_positions * width)
         throw std::invalid_argument("invalid decoder input shape");
     const auto prefix = "model.layers." + std::to_string(layer) + ".";
@@ -103,23 +104,23 @@ void detail::append_block(const Weights& weights, std::size_t layer, Output hidd
         auto key = keys.subspan(pos * kv_width, kv_width);
         auto value = values.subspan(pos * kv_width, kv_width);
         rmsnorm(row, input_norm, epsilon, normalized);
-        matvec(wq, normalized, query);
-        matvec(wk, normalized, key);
-        matvec(wv, normalized, value);
+        matvec(wq, normalized, query, threads);
+        matvec(wk, normalized, key, threads);
+        matvec(wv, normalized, value, threads);
         rotate(query, key, pos);
 
         // Only positions 0 through pos participate in the softmax.
         attention(query, keys, values, Output(scores).first(pos + 1), context);
-        matvec(wo, context, projected);
+        matvec(wo, context, projected, threads);
         for (std::size_t i = 0; i < width; ++i)
             row[i] += projected[i];
 
         rmsnorm(row, post_norm, epsilon, normalized);
-        matvec(w_gate, normalized, gate);
-        matvec(w_up, normalized, up);
+        matvec(w_gate, normalized, gate, threads);
+        matvec(w_up, normalized, up, threads);
         for (std::size_t i = 0; i < ffn_width; ++i)
             gate[i] = (gate[i] / (1.f + std::exp(-gate[i]))) * up[i];
-        matvec(w_down, gate, projected);
+        matvec(w_down, gate, projected, threads);
         for (std::size_t i = 0; i < width; ++i)
             row[i] += projected[i];
     }

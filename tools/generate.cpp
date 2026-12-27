@@ -28,14 +28,17 @@ Json handle(const inferno::Weights& weights, const Json& request, const inferno:
     if (!input.is_array() || input.empty() || input.size() > 8192)
         throw std::invalid_argument("expected a nonempty input_ids array within context");
     const int limit = integer(request.at("max_new_tokens"), 1, 8192);
+    const int threads = request.contains("threads")
+        ? integer(request.at("threads"), 1, inferno::max_threads()) : 1;
     std::vector<int> ids;
     for (const auto& id : input)
         ids.push_back(integer(id, 0, 49151));
     const auto mode = cache == "kv" ? inferno::CacheMode::kv : inferno::CacheMode::off;
-    const auto result = inferno::generate(weights, ids, limit, trace, mode);
+    const auto result = inferno::generate(weights, ids, limit, trace, mode, threads);
     return {{"generated_ids", result.generated_ids}, {"stop_reason", result.eos ? "eos" : "limit"},
             {"prompt_tokens", ids.size()}, {"reused_tokens", 0},
             {"cache", cache}, {"evaluated_tokens", result.evaluated_tokens},
+            {"threads", threads}, {"max_threads", inferno::max_threads()},
             {"kv_tokens", result.kv_tokens}, {"kv_bytes", result.kv_bytes},
             {"kv_capacity_bytes", result.kv_capacity_bytes},
             {"prefill_ms", result.prefill_ms}, {"ttft_ms", result.ttft_ms},

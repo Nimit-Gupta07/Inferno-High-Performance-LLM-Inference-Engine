@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--plain", action="store_true", help="Complete text without chat formatting")
     parser.add_argument("--max-new-tokens", type=int, default=8)
     parser.add_argument("--cache", choices=("off", "kv"), default="kv")
+    parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--stats", action="store_true", help="Print runtime statistics on stderr")
     parser.add_argument("--offline", action="store_true", help="Use the cached tokenizer")
     parser.add_argument("--weights", type=Path, default=ROOT / "artifacts" / "smollm2-fp32")
@@ -36,7 +37,8 @@ def main():
         ids = tokenizer.apply_chat_template(
             [{"role": "user", "content": args.prompt}], tokenize=True, add_generation_prompt=True
         )
-    request = {"input_ids": ids, "max_new_tokens": args.max_new_tokens, "cache": args.cache}
+    request = {"input_ids": ids, "max_new_tokens": args.max_new_tokens,
+               "cache": args.cache, "threads": args.threads}
     output = subprocess.check_output(
         [args.executable.resolve(), args.weights], text=True, input=json.dumps(request) + "\n"
     )

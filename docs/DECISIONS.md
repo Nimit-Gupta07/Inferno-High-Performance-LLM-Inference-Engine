@@ -60,3 +60,9 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - Retain one bounded buffer per layer for a single generation call. Allocate for the prompt plus at most limit minus one feedback tokens. Only initialized rows through the current absolute position participate in attention.
 - The text wrapper enables KV by default. Preserve full-prefix execution for direct C++ and JSON callers and the reference comparator unless explicitly enabled. The same block math serves both modes.
 - [Trace parity](../tests/cache.py) and the [memory contract](CONTRACT.md#m3-cache-fields) cover local reuse. Shared prefix storage and eviction remain separate work under D-004.
+
+## D-M4-threads · Parallel projection rows · Accepted · 2026-12-28
+
+- A local timing probe on M3 attributed about 834 of 839 ms to 2,528 matvec calls on the cached five-token plain prompt with eight generated IDs. That observation motivated parallelizing matrix rows before changing arithmetic.
+- Use optional OpenMP static row scheduling. Each worker owns its output rows. Retain FP32 storage and double accumulation within each row. The small-matrix cutoff is a conservative heuristic. Threading is independent of caching.
+- Keep one thread by default because thread availability, scheduling costs and bandwidth differ across CPUs. Expose an explicit request setting and reject unsupported counts. See the [measurement protocol](../bench/README.md). SIMD and weight quantization remain open.

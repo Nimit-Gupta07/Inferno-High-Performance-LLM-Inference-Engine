@@ -40,7 +40,7 @@ def compare(args, name, reference):
             expected["generated_ids"].tolist() != case["generated_ids"]):
         raise ValueError(f"{name} token IDs differ from the committed reference")
     request = {"input_ids": ids, "max_new_tokens": reference["settings"]["max_new_tokens"],
-               "cache": args.cache}
+               "cache": args.cache, "threads": args.threads}
     with TemporaryDirectory() as directory:
         trace = Path(directory) / "decoder.f32"
         output = subprocess.check_output(
@@ -87,6 +87,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--cache", choices=("off", "kv"), default="off")
+    parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--weights", type=Path, default=ROOT / "artifacts" / "smollm2-fp32")
     parser.add_argument("--all-layers", action="store_true",
                         help="Compare every prompt block from reference.py --all-layers")

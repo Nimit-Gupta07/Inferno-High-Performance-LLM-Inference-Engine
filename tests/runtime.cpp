@@ -2,6 +2,7 @@
 #include "../src/model/layer_kv.hpp"
 
 #include <cmath>
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -52,6 +53,24 @@ void scalar() {
     rejects<std::invalid_argument>([&] { matvec(logits, x, out); });
 }
 
+void threaded_matvec() {
+    using namespace inferno;
+    constexpr std::size_t rows = 193, cols = 577;
+    std::vector<float> matrix(rows * cols), x(cols), expected(rows), actual(rows);
+    for (std::size_t i = 0; i < matrix.size(); ++i)
+        matrix[i] = static_cast<float>(static_cast<int>(i % 101) - 50) / 53;
+    for (std::size_t i = 0; i < x.size(); ++i)
+        x[i] = static_cast<float>(i % 17) / 9;
+    matvec(matrix, x, expected);
+    for (int n = 1; n <= std::min(max_threads(), 4); ++n) {
+        std::fill(actual.begin(), actual.end(), 0.f);
+        matvec(matrix, x, actual, n);
+        check(actual == expected, "parallel row partition changed results");
+    }
+    rejects<std::invalid_argument>([&] { matvec(matrix, x, actual, 0); });
+    rejects<std::invalid_argument>([&] { matvec(matrix, x, actual, max_threads() + 1); });
+}
+
 void cache_bounds() {
     using inferno::detail::LayerKV;
     rejects<std::invalid_argument>([] { LayerKV zero(0); });
@@ -87,6 +106,7 @@ int main(int argc, char** argv) {
     try {
         if (argc == 1) {
             scalar();
+            threaded_matvec();
             cache_bounds();
         } else
             interchange(argv[1]);
