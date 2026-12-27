@@ -44,3 +44,8 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - For M0-fixture, use the original pinned checkpoint with CPU FP32 eager attention, one thread and full prefix recomputation. This keeps the expected values independent of the Inferno exporter and any cache implementation.
 - Commit exact IDs and sampled scores and states for two public prompts. Regenerate full arrays locally for elementwise comparisons. The samples help locate mismatches but cover only selected coordinates.
 - [Fixture format](CONTRACT.md#python-reference-fixtures) and [recorded outputs](../tests/reference/smollm2.json) support M1-block and M2.
+
+## D-M1-block · Full prefix evaluation · Accepted · 2026-12-27
+
+- Use the existing scalar kernels and process prompt rows in order. Retain rotated keys and unrotated values only for this block call. Once the current row has supplied its key and value, later positions can safely use those buffers while the residual stream is updated in place.
+- The [diagnostic](../tools/block.cpp) emits FP32 values with round-trip precision. Python owns the reference archives and the comparison, so the C++ library needs no NumPy reader. M2 can call the same [block function](../include/inferno/block.hpp) with successive layer indices.
