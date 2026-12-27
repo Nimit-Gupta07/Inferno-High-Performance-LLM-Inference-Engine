@@ -61,15 +61,27 @@ def sample_states(states):
 
 
 @torch.inference_mode()
-def run_prompt(tokenizer, model, name, prompt, ids):
+def run_prompt(tokenizer, model, name, prompt, ids, all_layers=False):
     generated = []
     logits = []
     states = {}
     # Recompute each prefix so the reference is independent of KV caching.
     for step in range(MAX_NEW_TOKENS):
         inputs = torch.tensor([ids + generated], dtype=torch.long)
-        result = model(inputs, use_cache=False, logits_to_keep=1,
-                       output_hidden_states=(step == 0))
+        # Transformers replaces the last hidden state with the normalized
+        # output. Capture the raw last block before final RMSNorm as well.
+        last_block = []
+        hook = None
+        if step == 0 and all_layers:
+            hook = model.model.norm.register_forward_pre_hook(
+                lambda module, args: last_block.append(args[0][0].clone())
+            )
+        try:
+            result = model(inputs, use_cache=False, logits_to_keep=1,
+                           output_hidden_states=(step == 0))
+        finally:
+            if hook is not None:
+                hook.remove()
         if step == 0:
             # Hidden state 0 is the embedding. The final state includes RMSNorm.
             hidden = result.hidden_states
@@ -78,6 +90,11 @@ def run_prompt(tokenizer, model, name, prompt, ids):
                 "block_14": hidden[15][0].numpy(),
                 "final_norm": hidden[-1][0].numpy(),
             }
+            if all_layers:
+                blocks = [h[0] for h in hidden[1:-1]] + last_block
+                if len(blocks) != model.config.num_hidden_layers:
+                    raise ValueError("Incomplete decoder trace")
+                np.save(ARTIFACTS / f"{name}_blocks.npy", torch.stack(blocks).numpy())
         scores = result.logits[0, -1]
         logits.append(scores.numpy())
         next_id = scores.argmax().item()
@@ -108,6 +125,8 @@ def run_prompt(tokenizer, model, name, prompt, ids):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Use the cached checkpoint only")
+    parser.add_argument("--all-layers", action="store_true",
+                        help="Also save prompt outputs of every block for compare_decoder.py")
     parser.add_argument("--summary", type=Path, default=ARTIFACTS / "summary.json",
                         help="Destination for the compact JSON fixture")
     args = parser.parse_args()
@@ -129,7 +148,7 @@ def main():
         "cases": {},
     }
     for name, prompt, ids in prompts(tokenizer):
-        case = run_prompt(tokenizer, model, name, prompt, ids)
+        case = run_prompt(tokenizer, model, name, prompt, ids, args.all_layers)
         summary["cases"][name] = case
         print(name, case["generated_ids"], repr(case["generated_text"]))
     args.summary.parent.mkdir(parents=True, exist_ok=True)
