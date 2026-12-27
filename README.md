@@ -20,7 +20,33 @@ Check the latest `main` and open pull requests before starting. Progress entries
 2. Repeat a prompt with a different question. Show how many tokens the engine reused, how many it processed, and how long the first token took.
 3. Shrink the cache budget to force evictions. Replay the same requests under different policies, check the outputs and compare latency, memory and hit rates.
 
-The C++ runtime loads FP32 weights, looks up token embeddings and runs the first SmolLM2 decoder block. The [block comparison](#compare-the-first-c-decoder-block) checks its output against the Python reference. Full C++ text generation is pending.
+The C++ runtime executes all 30 SmolLM2 blocks, applies final RMSNorm and uses the embedding matrix to score the next token. Greedy decoding recomputes the full prefix until EOS or the requested limit. Python handles tokenization and text display.
+
+## Generate text with Inferno
+
+Use a C++20 compiler, CMake 3.20+, Ninja and a Python environment with the [reference dependencies](#generate-the-python-reference). From the repository root, build the CLI and [export the weights](#export-the-real-model) once. Skip the export command if you already have the FP32 directory.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target inferno_generate
+python tools/export_model.py artifacts/smollm2-fp32
+python tools/generate.py build/inferno_generate "What is the capital of France?"
+```
+
+On Windows use `build/inferno_generate.exe`. The text command uses chat formatting and a limit of eight new tokens by default. Use `--plain` for text completion, `--max-new-tokens 16` for a longer reply or `--offline` if the tokenizer is cached. See the [JSON Lines interface](docs/CONTRACT.md#m2-request-interface) for direct token input.
+
+The CLI uses nlohmann/json. CMake looks for an installed header, then downloads a SHA-256 pinned copy of v3.12.0 into the build directory if needed. For an offline build, point `-DINFERNO_JSON_INCLUDE_DIR=...` at the directory containing `nlohmann/json.hpp`. Use `-DINFERNO_BUILD_CLI=OFF` to build the library and diagnostics without JSON.
+
+### Compare generation with PyTorch
+
+The commands below recreate both public prompt fixtures and compare all prompt positions after 30 blocks, final normalization, the 49,152 scores at each generation step, token IDs and stop reasons.
+
+```sh
+python tools/reference.py --all-layers
+python tools/compare_decoder.py build/inferno_generate --all-layers
+```
+
+The comparison exits with a nonzero status if any checked value exceeds the [reference tolerances](docs/CONTRACT.md#python-reference-fixtures). See the [measured results and remaining differences](docs/PROGRESS.md). Without `--all-layers`, the original fixtures check blocks 0 and 14, final normalization and the same complete generation outputs.
 
 ## Export the real model
 

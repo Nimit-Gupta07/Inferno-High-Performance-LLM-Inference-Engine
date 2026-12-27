@@ -1,6 +1,6 @@
 # M0 integration contract · v1
 
-This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. C++ can inspect weights and execute one decoder block. Python provides the [checkpoint exporter](../tools/export_model.py), [reference generator](../tools/reference.py) and [block comparison](../tools/compare_block.py).
+This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. C++ can inspect weights, execute a decoder block and generate token IDs. Python provides the [checkpoint exporter](../tools/export_model.py), [reference generator](../tools/reference.py) and [generation comparison](../tools/compare_decoder.py).
 
 ## Model track handoff
 
@@ -76,10 +76,16 @@ The caller allocates output buffers. Use separate input and output buffers for m
 
 The `inferno_block` diagnostic takes a weight directory as its argument and reads a single whitespace-separated sequence of integer IDs from stdin until EOF. It prints one row of 576 space-separated values per token. See the [comparison instructions](../README.md#compare-the-first-c-decoder-block).
 
-## M2 request interface (planned)
+## M2 request interface
 
-Python handles the tokenizer and applies special tokens once. Feed one JSON object per line to a persistent decoder over stdin. Return one object per line on stdout, diagnostics on stderr. Start with greedy generation and a request-local cache only. Reject empty prompts, IDs outside [0, 49152), nonpositive output limits and prompt plus output limits above 8192. No state leaks between requests.
+Run `inferno_generate WEIGHTS_DIR`. Python handles the tokenizer and applies special tokens once. The process loads weights once, reads one JSON object per line from stdin, and writes one object per line to stdout. Each request starts at position zero with no KV cache. Only greedy sampling and cache off are supported. Both settings can be omitted. Empty prompts, IDs outside [0, 49152), nonpositive output limits and prompt plus output limits above 8192 return an `error` field. The process continues reading the next line.
 
 Example request: `{"input_ids":[11,24,31],"max_new_tokens":8,"sampling":"greedy","cache":"off"}`.
 
-Required response fields: `generated_ids`, `stop_reason` (eos or limit), `prompt_tokens`, `reused_tokens`, `prefill_ms`, `ttft_ms`, `decode_ms`. On invalid input return an `error` field and continue. Keep the C++ forward pass directly callable for tests. Decide on a JSON parser before implementing transport.
+The response contains `generated_ids` (including EOS 2 if selected), `stop_reason` (`eos` or `limit`), `prompt_tokens`, `reused_tokens` (zero) and three durations. From the start of [generate](../include/inferno/decoder.hpp), `prefill_ms` measures through the first vocabulary projection and `ttft_ms` through first token selection. `decode_ms` measures subsequent steps. Timings exclude loading, tokenization, JSON processing and printing. The CLI returns one complete response per request.
+
+### Diagnostic traces
+
+With `--trace NEW_FILE`, the process handles one request and writes contiguous little-endian FP32 values. The first 30 arrays each have shape [prompt length, 576] in layer order. The next array has the same shape after final RMSNorm. Each generated token then contributes one row of 49,152 logits. Trace I/O affects timings.
+
+Running `tools/reference.py --all-layers` also saves `plain_blocks.npy` and `chat_blocks.npy` in the reference directory. Each contains all 30 raw prompt block outputs, including the last pre-normalization state captured at the input to the final norm. The comparison uses a temporary C++ trace, checks logits only through the last shared prefix on divergence, and always requires matching generated IDs and stop reasons.

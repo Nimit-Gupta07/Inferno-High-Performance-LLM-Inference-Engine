@@ -8,10 +8,11 @@ namespace inferno {
 float dot(Input a, Input b) {
     if (a.empty() || a.size() != b.size())
         throw std::invalid_argument("dot: incompatible vectors");
-    float sum = 0;
+    // Use a wider accumulator for reductions across long projection rows.
+    double sum = 0;
     for (std::size_t i = 0; i < a.size(); ++i)
-        sum += a[i] * b[i];
-    return sum;
+        sum += static_cast<double>(a[i]) * b[i];
+    return static_cast<float>(sum);
 }
 
 void matvec(Input weights, Input x, Output y) {

@@ -49,3 +49,8 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 
 - Use the existing scalar kernels and process prompt rows in order. Retain rotated keys and unrotated values only for this block call. Once the current row has supplied its key and value, later positions can safely use those buffers while the residual stream is updated in place.
 - The [diagnostic](../tools/block.cpp) emits FP32 values with round-trip precision. Python owns the reference archives and the comparison, so the C++ library needs no NumPy reader. M2 can call the same [block function](../include/inferno/block.hpp) with successive layer indices.
+
+## D-M2-decoder · Uncached generation and diagnostics · 2026-12-27
+
+- Recompute the prefix per step. Use FP32 storage and double accumulation in scalar dot products to reduce [observed drift through the stack](PROGRESS.md). This choice may affect throughput and changes the scalar baseline for future comparisons.
+- Keep nlohmann/json in the CLI target only. The [C++ API](../include/inferno/decoder.hpp) accepts token IDs and optionally streams diagnostic tensors. The [trace format](CONTRACT.md#diagnostic-traces) allows full comparison without saving weights or large outputs in Git.

@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(inferno LANGUAGES CXX)
 
-add_library(inferno STATIC src/runtime/weights.cpp src/kernels/scalar.cpp src/model/block.cpp)
+add_library(inferno STATIC src/runtime/weights.cpp src/kernels/scalar.cpp
+    src/model/block.cpp src/model/decoder.cpp)
 target_compile_features(inferno PUBLIC cxx_std_20)
 target_include_directories(inferno PUBLIC include)
 if(MSVC)
@@ -15,6 +16,22 @@ target_link_libraries(inferno_inspect PRIVATE inferno)
 
 add_executable(inferno_block tools/block.cpp)
 target_link_libraries(inferno_block PRIVATE inferno)
+
+option(INFERNO_BUILD_CLI "Build the JSON Lines decoder" ON)
+if(INFERNO_BUILD_CLI)
+    find_path(INFERNO_JSON_INCLUDE_DIR nlohmann/json.hpp)
+    if(NOT INFERNO_JSON_INCLUDE_DIR)
+        set(INFERNO_JSON_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/deps")
+        file(DOWNLOAD
+            "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp"
+            "${INFERNO_JSON_INCLUDE_DIR}/nlohmann/json.hpp"
+            EXPECTED_HASH SHA256=aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63
+            TLS_VERIFY ON)
+    endif()
+    add_executable(inferno_generate tools/generate.cpp)
+    target_include_directories(inferno_generate PRIVATE "${INFERNO_JSON_INCLUDE_DIR}")
+    target_link_libraries(inferno_generate PRIVATE inferno)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
