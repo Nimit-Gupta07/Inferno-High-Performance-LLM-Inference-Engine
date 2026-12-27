@@ -61,3 +61,11 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - Ran `python tools/reference.py --summary tests/reference/smollm2.json` and `python tools/reference.py --offline` on CPU. The JSON and both NumPy archives had identical SHA-256 hashes across runs. Greedy IDs, scores and sampled hidden values matched the saved arrays in both cases.
 - Plain text used 5 input tokens and predicted ID 7042 first. Chat used 37 input tokens and produced "The capital of France is Paris." followed by EOS. Both cases saved eight rows of 49,152 logits.
 - Next for M1-block, compare the C++ first decoder block with `plain.npz` at positions 0, 2 and 4. C++ parity remains open.
+
+### 2026-12-27 13:15 UTC | M1-block | Model | VERIFIED
+
+- Branch `model/m1-block` from `ec9843a`. The exporter and Python fixtures are present on this base. The block is pending integration.
+- Added [token embeddings and a decoder block](../src/model/block.cpp), the `inferno_block` CMake target and a [full comparison](../tools/compare_block.py) against both existing Python archives.
+- Built on Windows with LLVM-MinGW Clang 23.1.8, CMake 4.5.2, Ninja and Release mode using static linking. Ran `cmake --build build-m1 --target inferno_block inferno_inspect --parallel 3`. Running `build-m1/inferno_inspect.exe artifacts/smollm2-fp32` loaded all 272 pretrained tensors (538,060,032 bytes).
+- Ran `python tools/compare_block.py build-m1/inferno_block.exe` with the original absolute and relative tolerances of 1e-4. Plain passed 2,880/2,880 values (5 positions, max absolute error 2.67028809e-05). Chat passed 21,312/21,312 values (37 positions, max absolute error 5.91278076e-05).
+- Only block 0 was compared. Next for M2, stack the layers, compare block 14 and final RMSNorm, then check the tied projection logits and greedy token IDs.

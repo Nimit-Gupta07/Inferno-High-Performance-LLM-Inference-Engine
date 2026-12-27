@@ -20,7 +20,7 @@ Check the latest `main` and open pull requests before starting. Progress entries
 2. Repeat a prompt with a different question. Show how many tokens the engine reused, how many it processed, and how long the first token took.
 3. Shrink the cache budget to force evictions. Replay the same requests under different policies, check the outputs and compare latency, memory and hit rates.
 
-The C++ runtime loads FP32 weights and runs scalar CPU kernels. C++ text generation is pending. The Python reference below provides expected results for the decoder.
+The C++ runtime loads FP32 weights, looks up token embeddings and runs the first SmolLM2 decoder block. The [block comparison](#compare-the-first-c-decoder-block) checks its output against the Python reference. Full C++ text generation is pending.
 
 ## Export the real model
 
@@ -47,6 +47,18 @@ python tools/reference.py
 The script loads the original pinned checkpoint and tokenizer through Hugging Face Transformers. It runs two public prompts on the CPU and saves a compact `artifacts/reference/summary.json` plus full arrays in `plain.npz` and `chat.npz` in the same directory. The first run downloads the checkpoint into `artifacts/hf-cache/`. Use `python tools/reference.py --offline` to reuse it. The Inferno weight export is independent of this step.
 
 Compare the summary with the [committed examples](tests/reference/smollm2.json). See the [fixture format](docs/CONTRACT.md#python-reference-fixtures) for the array layout and tolerances.
+
+## Compare the first C++ decoder block
+
+After [building the project](#run-the-first-systems-checks), [exporting the weights](#export-the-real-model) and [generating the reference](#generate-the-python-reference), run the following from the repository root. On Windows, use `build/inferno_block.exe`.
+
+```sh
+python tools/compare_block.py build/inferno_block
+```
+
+The comparison sends the exact prompt IDs from each local NumPy archive to C++. It checks all 576 outputs at every position against `block_0`, reports the maximum absolute error per prompt and exits with a nonzero status on a mismatch. The first mismatch includes its token position and column. The routine uses the [committed tolerances](tests/reference/smollm2.json).
+
+To see the raw output for `The capital of France is`, run `echo 504 3575 282 4649 314 | ./build/inferno_block artifacts/smollm2-fp32`. Each of the five rows is the vector for one token after the first block.
 
 ## Run the first systems checks
 

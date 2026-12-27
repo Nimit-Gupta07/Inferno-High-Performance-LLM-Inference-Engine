@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(inferno LANGUAGES CXX)
 
-add_library(inferno STATIC src/runtime/weights.cpp src/kernels/scalar.cpp)
+add_library(inferno STATIC src/runtime/weights.cpp src/kernels/scalar.cpp src/model/block.cpp)
 target_compile_features(inferno PUBLIC cxx_std_20)
 target_include_directories(inferno PUBLIC include)
 if(MSVC)
@@ -12,6 +12,9 @@ endif()
 
 add_executable(inferno_inspect tools/inspect.cpp)
 target_link_libraries(inferno_inspect PRIVATE inferno)
+
+add_executable(inferno_block tools/block.cpp)
+target_link_libraries(inferno_block PRIVATE inferno)
 
 include(CTest)
 if(BUILD_TESTING)

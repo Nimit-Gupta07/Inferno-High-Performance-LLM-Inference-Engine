@@ -1,6 +1,6 @@
 # M0 integration contract · v1
 
-This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. The C++ executable inspects weights. Python provides the [checkpoint exporter](../tools/export_model.py) and [reference generator](../tools/reference.py).
+This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. C++ can inspect weights and execute one decoder block. Python provides the [checkpoint exporter](../tools/export_model.py), [reference generator](../tools/reference.py) and [block comparison](../tools/compare_block.py).
 
 ## Model track handoff
 
@@ -69,6 +69,12 @@ inferno::matvec(q.data, normalized_hidden, projected);
 ```
 
 The caller allocates output buffers. Use separate input and output buffers for matvec. RMSNorm accepts in-place activation storage with a separate scale. Softmax mutates one row of attention scores, permits negative infinity for masked entries and requires a finite maximum. Pass visible positions only when possible.
+
+### Decoder block
+
+[block.hpp](../include/inferno/block.hpp) exposes `embed_tokens(weights, ids)` and `decoder_block(weights, layer, hidden)`. Embeddings are contiguous FP32 rows in input order. Supply 1 to 8,192 IDs in [0, 49152). The block updates all rows in place, starting at position zero. Its layer index selects the corresponding tensor names in the loaded model. The M1 executable runs layer 0 only.
+
+The `inferno_block` diagnostic takes a weight directory as its argument and reads a single whitespace-separated sequence of integer IDs from stdin until EOF. It prints one row of 576 space-separated values per token. See the [comparison instructions](../README.md#compare-the-first-c-decoder-block).
 
 ## M2 request interface (planned)
 
