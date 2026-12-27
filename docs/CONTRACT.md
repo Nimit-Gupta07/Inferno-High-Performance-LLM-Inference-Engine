@@ -1,10 +1,10 @@
 # M0 integration contract · v1
 
-This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. The executable today inspects weights. The checkpoint exporter is in [export_model.py](../tools/export_model.py). Generation and reference fixtures remain pending.
+This is the initial implementation baseline for both tracks. Change it through the [decision log](DECISIONS.md) with a compatibility test. The C++ executable inspects weights. Python provides the [checkpoint exporter](../tools/export_model.py) and [reference generator](../tools/reference.py).
 
 ## Model track handoff
 
-1. Create a branch from current main after checking issue #1 and open PRs. Claim M0-fixture. Suggested files: `tools/export_model.py`, `tools/reference.py`, `tests/reference/` and later `src/model/`.
+1. For M1-block, start with the plain fixture below. Compare the first C++ decoder block at multiple token positions before stacking layers.
 2. Use [HuggingFaceTB/SmolLM2-135M-Instruct at revision 12fd25f](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac). Import `MODEL_ID` and `REVISION` from [tools/weights.py](../tools/weights.py) for the tokenizer, config and model. Check the architecture table in [PLAN.md](PLAN.md), tied embeddings, SiLU, bias-free projections and RoPE settings before conversion. Reject incompatible config. The writer validates names and shapes only.
 3. The exporter reads the pinned Safetensors checkpoint directly and uses the existing writer. For a CPU PyTorch model, an alternative adapter can look like this (illustrative).
 
@@ -24,6 +24,23 @@ def export(model, directory):
 
 4. Run the reference model on CPU in FP32, evaluation mode, eager attention, no sampling. Start with the public prompt `The capital of France is` as plain text, then a chat-template example. Record template choice, exact input IDs, positions, first-block outputs, last-position logits and eight greedy IDs or earlier EOS. Save regeneration commands, package versions and compact expectations. Keep raw tensors in ignored `artifacts/`.
 5. Compare identical IDs first. Use elementwise `abs(actual - reference) <= atol + rtol * abs(reference)`. Start with atol 1e-6 and rtol 1e-5 for scalar operations, 1e-4 and 1e-4 for block outputs and logits. Report maximum absolute error and top-1 IDs. Investigate the first mismatch before changing tolerances. Differences in greedy continuations require comparing the last common input prefix.
+
+## Python reference fixtures
+
+Run [the reference generator](../README.md#generate-the-python-reference) from the repository root. To refresh the tracked example intentionally, run `python tools/reference.py --summary tests/reference/smollm2.json`. Keep the full arrays local.
+
+The plain case encodes text without added special tokens. The chat case uses a single user message and the pinned tokenizer's chat template with `add_generation_prompt=True`. Use the saved IDs directly. Positions start at zero. Each greedy step recomputes the full prefix with caching disabled.
+
+Each case has a local NumPy archive in `artifacts/reference/`. Let N be the prompt length and T the number of generated tokens including any EOS.
+
+| Array | Shape | Meaning |
+| --- | --- | --- |
+| `input_ids`, `generated_ids` | N, T respectively | Prompt and continuation in order |
+| `block_0`, `block_14` | N × 576 each | Residual stream after the indicated zero-based decoder block |
+| `final_norm` | N × 576 | Prompt states after the final RMSNorm |
+| `logits` | T × 49,152 | Row i scores the next token after the prompt and the first i generated IDs |
+
+In the [compact JSON](../tests/reference/smollm2.json), rows and columns of `hidden_samples.values` follow the listed positions and columns. `first_token_top5` ranks the first row of logits. `greedy_logits[i]` is the score at `logits[i, generated_ids[i]]`. Compare token IDs exactly and FP32 samples using the tolerances above.
 
 ## On-disk format
 

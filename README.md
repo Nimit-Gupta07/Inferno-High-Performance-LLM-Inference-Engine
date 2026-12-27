@@ -20,7 +20,7 @@ Check the latest `main` and open pull requests before starting. Progress entries
 2. Repeat a prompt with a different question. Show how many tokens the engine reused, how many it processed, and how long the first token took.
 3. Shrink the cache budget to force evictions. Replay the same requests under different policies, check the outputs and compare latency, memory and hit rates.
 
-The current implementation loads FP32 weights and runs scalar CPU kernels. Text generation is pending. See the [integration contract](docs/CONTRACT.md) for the model revision, exporter interface and next reference tests.
+The C++ runtime loads FP32 weights and runs scalar CPU kernels. C++ text generation is pending. The Python reference below provides expected results for the decoder.
 
 ## Export the real model
 
@@ -33,7 +33,20 @@ python tools/export_model.py artifacts/smollm2-fp32
 
 The first command downloads the configuration and Safetensors checkpoint from the revision pinned in `tools/weights.py`. It converts the checkpoint to the Inferno FP32 format. The output directory must be new. The download is temporary and the export is about 538 MB. For an offline export, pass `--checkpoint PATH` pointing to a directory with the pinned `config.json` and `model.safetensors`. Verify the source of local files before using them. The exporter validates their structure but cannot establish their revision from their contents.
 
-The inspector should report `smollm2-135m-instruct tensors=272 bytes=538060032`. This confirms the weight layout can be loaded. Reference logits and text generation remain pending.
+The inspector should report `smollm2-135m-instruct tensors=272 bytes=538060032`. This confirms the weight layout can be loaded.
+
+## Generate the Python reference
+
+Use a separate Python environment for the reference dependencies. From the repository root with that environment activated, run
+
+```sh
+python -m pip install -r tools/requirements-reference.txt
+python tools/reference.py
+```
+
+The script loads the original pinned checkpoint and tokenizer through Hugging Face Transformers. It runs two public prompts on the CPU and saves a compact `artifacts/reference/summary.json` plus full arrays in `plain.npz` and `chat.npz` in the same directory. The first run downloads the checkpoint into `artifacts/hf-cache/`. Use `python tools/reference.py --offline` to reuse it. The Inferno weight export is independent of this step.
+
+Compare the summary with the [committed examples](tests/reference/smollm2.json). See the [fixture format](docs/CONTRACT.md#python-reference-fixtures) for the array layout and tolerances.
 
 ## Run the first systems checks
 
