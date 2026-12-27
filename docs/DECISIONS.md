@@ -38,3 +38,9 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - Store FP32 in contiguous row-major order with a versioned TSV manifest. A fixed profile keeps parsing and validation small. Supporting another architecture requires an explicit schema change.
 - Keep scalar math as the reference for later optimized paths. The [contract](CONTRACT.md) defines initial tolerances and the proposed JSON Lines interface. Transport implementation and real-model parity remain open.
 - Evidence: [systems task #1](https://github.com/Nimit-Gupta07/Inferno-High-Performance-LLM-Inference-Engine/issues/1), scalar and interchange tests. Affects M0-contract, M0-loader, M0-fixture and M1-kernels. D-004 remains proposed.
+
+## D-M0-reference · Reference data for decoder comparisons · Accepted · 2026-12-27
+
+- For M0-fixture, use the original pinned checkpoint with CPU FP32 eager attention, one thread and full prefix recomputation. This keeps the expected values independent of the Inferno exporter and any cache implementation.
+- Commit exact IDs and sampled scores and states for two public prompts. Regenerate full arrays locally for elementwise comparisons. The samples help locate mismatches but cover only selected coordinates.
+- [Fixture format](CONTRACT.md#python-reference-fixtures) and [recorded outputs](../tests/reference/smollm2.json) support M1-block and M2.

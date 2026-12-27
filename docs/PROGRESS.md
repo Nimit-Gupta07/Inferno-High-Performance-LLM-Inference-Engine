@@ -53,3 +53,11 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - Ran `python tools/export_model.py artifacts/smollm2-fp32` against the pinned Hugging Face revision. It produced 272 tensors and a 538,060,032-byte payload.
 - C++ loading of the real export remains unconfirmed in this environment. CMake was unavailable and the installed MinGW compiler did not support C++20.
 - Next: load the export with a C++20 build, then produce the Python reference fixture and compare logits during model implementation.
+
+### 2026-12-27 12:04 UTC | M0-fixture | Model | VERIFIED
+
+- Branch `model/m0-fixture` from `65dba3b` (merged exporter PR #2). Verification covers the Python reference only. Branch integration is pending.
+- Added [reference.py](../tools/reference.py), [dependencies](../tools/requirements-reference.txt), [compact results](../tests/reference/smollm2.json) and regeneration instructions. See [the contract](CONTRACT.md#python-reference-fixtures) for the full local arrays.
+- Ran `python tools/reference.py --summary tests/reference/smollm2.json` and `python tools/reference.py --offline` on CPU. The JSON and both NumPy archives had identical SHA-256 hashes across runs. Greedy IDs, scores and sampled hidden values matched the saved arrays in both cases.
+- Plain text used 5 input tokens and predicted ID 7042 first. Chat used 37 input tokens and produced "The capital of France is Paris." followed by EOS. Both cases saved eight rows of 49,152 logits.
+- Next for M1-block, compare the C++ first decoder block with `plain.npz` at positions 0, 2 and 4. C++ parity remains open.
