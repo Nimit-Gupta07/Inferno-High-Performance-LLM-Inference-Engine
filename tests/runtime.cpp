@@ -71,6 +71,32 @@ void threaded_matvec() {
     rejects<std::invalid_argument>([&] { matvec(matrix, x, actual, max_threads() + 1); });
 }
 
+void int8_matvec() {
+    using namespace inferno;
+    constexpr std::size_t rows = 193, cols = 577;
+    std::vector<std::int8_t> codes(rows * cols);
+    std::vector<float> scales(rows), expanded(rows * cols), x(cols), expected(rows), actual(rows);
+    for (std::size_t i = 0; i < rows; ++i) {
+        scales[i] = (i + 1) / 12345.f;
+        for (std::size_t j = 0; j < cols; ++j) {
+            const auto idx = i * cols + j;
+            codes[idx] = i == 0 ? 0 : static_cast<int>(idx % 255) - 127;
+            expanded[idx] = codes[idx] * scales[i];
+        }
+    }
+    for (std::size_t j = 0; j < cols; ++j)
+        x[j] = (static_cast<int>(j % 17) - 8) / 9.f;
+    matvec(expanded, x, expected);
+    for (int n = 1; n <= std::min(max_threads(), 4); ++n) {
+        std::fill(actual.begin(), actual.end(), 1.f);
+        matvec_int8(codes, scales, x, actual, n);
+        check(actual == expected, "INT8 differs from dequantized FP32");
+    }
+    rejects<std::invalid_argument>([&] { matvec_int8(codes, {}, x, actual); });
+    rejects<std::invalid_argument>([&] { matvec_int8({}, scales, x, actual); });
+    rejects<std::invalid_argument>([&] { matvec_int8(codes, scales, x, actual, 0); });
+}
+
 void cache_bounds() {
     using inferno::detail::LayerKV;
     rejects<std::invalid_argument>([] { LayerKV zero(0); });
@@ -121,6 +147,7 @@ int main(int argc, char** argv) {
         if (argc == 1) {
             scalar();
             threaded_matvec();
+            int8_matvec();
             cache_bounds();
         } else
             interchange(argv[1]);

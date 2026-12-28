@@ -100,3 +100,10 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - `python tools/quantize.py artifacts/smollm2-fp32 artifacts/smollm2-int8` converted 211 matrices. Payload fell from 538,060,032 to 135,439,104 bytes (74.83% smaller), including 818,688 scale bytes. Matrix MAE 0.00136091, RMSE 0.00164405, maximum absolute error 0.03637695. Independent readback found all errors within half a scale step plus rounding and 61 identical FP32 vectors.
 - Windows Clang Release, `cmake --build build-m4 --parallel 3`, `build-m4/inferno_inspect.exe artifacts/smollm2-int8` loaded 272 tensors. `ctest --test-dir build-m4 --output-on-failure` passed 4/4 including quantization corruption cases and real FP32 cache parity.
 - Local only. M4.2 must add INT8 inference and compare model outputs, runtime memory and timing. Storage measurements alone establish no throughput or quality claim.
+
+### 2026-12-28 | M4.2 | Model | VERIFIED LOCALLY
+
+- Branch `model/m4-int8-inference`, local base c21f0f1 matching merged main 31d3e24 via GitHub connector. Added mixed-precision projection dispatch, compressed token lookup and tied output, CLI precision and payload reporting. See D-M4.2.
+- Windows Clang Release OpenMP. Configured both weight paths per README. `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 --output-on-failure` passed 5/5. INT8 matched the independently expanded checkpoint byte for byte on plain, chat and boundary traces. `python tools/compare_decoder.py build-m4/inferno_generate.exe --cache kv --threads 4` passed the standard FP32 PyTorch comparison. The prior all-layer caveat remains.
+- `python bench/precision.py build-m4/inferno_generate.exe --threads 4 --runs 3` measured 14/16 top-1 agreements on fixed histories. Chat peak working set fell from 520.40 to 136.50 MiB while median latency rose from 2694 to 3338 ms. See [samples and limitations](../bench/README.md#weight-precision).
+- Local only. Next M4.3 should test SIMD against both scalar paths with separate switches and tail coverage. Keep INT8 drift and stop changes visible.

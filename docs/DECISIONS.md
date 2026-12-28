@@ -71,3 +71,9 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 
 - Convert locally from the validated v1 export in chunks of up to 1,024 rows. Quantize all 210 attention and MLP matrices plus the tied vocabulary matrix once. Preserve all 61 normalization vectors in FP32. Activations and KV storage stay unchanged.
 - Use a separate [v2 layout](CONTRACT.md#int8-storage-v2) and typed accessors. Keep codes compressed in memory and copy scales into aligned float storage even when a payload offset is unaligned. Leave FP32 kernels intact. M4.2 must handle both embedding lookup and tied output projection before enabling generation.
+
+## D-M4.2 - Direct INT8 inference - 2026-12-28
+
+- Select matrix precision from the model manifest once per loaded model. Reconstruct individual FP32 weights in the projection loop. Reuse the established double reduction order for comparison with an explicitly expanded model. This updates the original M4 proposal for FP32 accumulation. Moving the scale outside the dot product would change rounding.
+- Keep the existing FP32 request interface, including KV mode and independent thread count. Only the test oracle expands a whole model to disk.
+- Test arithmetic against reconstructed weights first. Measure loss against original FP32 separately, feeding FP32 histories after any greedy disagreement. Keep unforced continuations and stop reasons for both formats. Exclude diagnostics from latency samples.

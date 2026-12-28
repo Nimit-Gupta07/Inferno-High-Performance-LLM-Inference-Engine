@@ -43,3 +43,20 @@ A separate one-request check of Windows peak working set on the chat case measur
 ## Correctness limits
 
 The cached one-, four- and eight-thread C++ traces matched the original uncached M2 execution byte for byte on both prompts. The standard PyTorch comparison passed. The separate all-layer comparison found two intermediate values outside tolerance, also present before this optimization. See the [progress log](../docs/PROGRESS.md) for coordinates and environment details. No tolerance was relaxed.
+
+## Weight precision
+
+M4.2 uses the pinned SmolLM2 exports on Windows x64, Intel Core i7-8650U, Clang 23.1.8, Release `-O3 -DNDEBUG`, OpenMP, four threads, request-local KV and eight generated IDs. These measurements use a different machine from the earlier CPU sweeps. Install NumPy and psutil for this script (tested with 2.4.3 and 7.2.2).
+
+```sh
+python bench/precision.py build-m4/inferno_generate.exe --threads 4 --runs 3
+```
+
+The [raw samples](precision-samples.jsonl) include greedy outputs. For each prompt, two loaded processes each warm up on one token with two generated IDs. Timed requests alternate which precision runs first. Total time is the median of three sums of first-token and decode time. Windows peak working set is the largest process high-water mark reported after a request. These measurements exclude tokenizer and load time from latency.
+
+| Prompt | FP32 ms | INT8 ms | FP32 peak MiB | INT8 peak MiB | Fixed-history top-1 matches | Logit MAE | Logit max error |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Plain | 847.97 | 1070.78 | 518.98 | 135.02 | 7/8 | 0.17065 | 1.03114 |
+| Chat | 2694.17 | 3337.95 | 520.40 | 136.50 | 7/8 | 0.25550 | 1.17735 |
+
+Logit comparisons use separate untimed traces of 49,152 logits per step. After the first disagreement the script replays FP32 tokens so both models score identical histories. During free generation the plain continuations diverged at token five. On chat, FP32 chose EOS at token eight and INT8 continued with token 657 until the limit. These two short cases show lower memory and higher latency for the current INT8 kernel. They do not establish general model quality.

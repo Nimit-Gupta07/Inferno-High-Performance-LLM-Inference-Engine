@@ -92,7 +92,25 @@ python tools/quantize.py artifacts/smollm2-fp32 artifacts/smollm2-int8
 build-m4/inferno_inspect artifacts/smollm2-int8
 ```
 
-The converter reports payload sizes and reconstruction error over matrix elements. The pinned export shrank from 538,060,032 to 135,439,104 bytes including row scales. The [v2 format](docs/CONTRACT.md#int8-storage-v2) supports loading and inspection. Continue using FP32 for generation until M4.2 implements INT8 inference.
+The converter reports payload sizes and reconstruction error over matrix elements. The pinned export shrank from 538,060,032 to 135,439,104 bytes including row scales. The [v2 format](docs/CONTRACT.md#int8-storage-v2) supports loading, inspection and generation.
+
+### Run weight-only INT8 inference (M4.2)
+
+Use the same executable with either weight directory. The Python wrapper defaults to FP32. The engine reads the precision from the manifest. Add `--threads 4` for an OpenMP build with four available workers.
+
+```sh
+python tools/generate.py build-m4/inferno_generate "What is the capital of France?" --weights artifacts/smollm2-int8 --stats
+```
+
+INT8 can change the selected tokens and when generation stops. To test the implementation independently of this loss, enable the optional comparison with an explicitly reconstructed FP32 model. It requires NumPy and about 540 MB of temporary disk space.
+
+```sh
+cmake -S . -B build-m4 -DINFERNO_TEST_WEIGHTS=artifacts/smollm2-fp32 -DINFERNO_TEST_INT8_WEIGHTS=artifacts/smollm2-int8
+cmake --build build-m4
+ctest --test-dir build-m4 --output-on-failure
+```
+
+See the [precision comparison](bench/README.md#weight-precision) for fixed-history logit drift, free-running outputs, memory and latency.
 
 ## Generate the Python reference
 

@@ -29,23 +29,50 @@ int max_threads() {
 #endif
 }
 
-void matvec(Input weights, Input x, Output y, int threads) {
-    if (x.empty() || y.empty() || weights.size() % x.size() ||
-        weights.size() / x.size() != y.size())
+namespace {
+template<class Row>
+void project_rows(std::size_t elements, Input x, Output y, int threads, Row compute) {
+    if (x.empty() || y.empty() || elements % x.size() ||
+        elements / x.size() != y.size())
         throw std::invalid_argument("matvec: incompatible dimensions");
     if (threads < 1 || threads > max_threads())
         throw std::invalid_argument("matvec: unsupported thread count");
 #ifdef INFERNO_HAS_OPENMP
-    if (threads > 1 && weights.size() >= 65536 && y.size() >= static_cast<std::size_t>(threads)) {
+    if (threads > 1 && elements >= 65536 && y.size() >= static_cast<std::size_t>(threads)) {
         const auto rows = static_cast<std::ptrdiff_t>(y.size());
 #pragma omp parallel for schedule(static) num_threads(threads)
         for (std::ptrdiff_t i = 0; i < rows; ++i)
-            y[i] = dot(weights.subspan(i * x.size(), x.size()), x);
+            y[i] = compute(i);
         return;
     }
 #endif
     for (std::size_t i = 0; i < y.size(); ++i)
-        y[i] = dot(weights.subspan(i * x.size(), x.size()), x);
+        y[i] = compute(i);
+}
+
+}
+
+void matvec(Input weights, Input x, Output y, int threads) {
+    project_rows(weights.size(), x, y, threads, [&](std::size_t i) {
+        return dot(weights.subspan(i * x.size(), x.size()), x);
+    });
+}
+
+void matvec_int8(std::span<const std::int8_t> codes, Input scales, Input x, Output y,
+                 int threads) {
+    if (scales.size() != y.size())
+        throw std::invalid_argument("matvec_int8: expected one scale per row");
+    project_rows(codes.size(), x, y, threads, [&](std::size_t i) {
+        const auto row = codes.subspan(i * x.size(), x.size());
+        const float scale = scales[i];
+        // Match dot() on reconstructed FP32 weights without storing a second matrix.
+        double sum = 0;
+        for (std::size_t j = 0; j < row.size(); ++j) {
+            const float weight = row[j] * scale;
+            sum += static_cast<double>(weight) * x[j];
+        }
+        return static_cast<float>(sum);
+    });
 }
 
 void rmsnorm(Input x, Input scale, float epsilon, Output y) {

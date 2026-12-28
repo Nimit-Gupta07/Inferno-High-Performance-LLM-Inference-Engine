@@ -1,6 +1,7 @@
 #include "inferno/decoder.hpp"
 #include "inferno/block.hpp"
 #include "layer_kv.hpp"
+#include "matrix.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -30,17 +31,17 @@ std::vector<float> evaluate(const Weights& weights, std::span<const int> ids,
     }
 
     const auto norm = weights.at("model.norm.weight").data;
-    const auto table = weights.at("model.embed_tokens.weight");
+    const detail::Matrix table(weights, "model.embed_tokens.weight");
     // Only the final row predicts the next token. Diagnostics also need
     // normalized prompt rows for comparison with the Python reference.
     for (std::size_t i = prompt_states ? 0 : ids.size() - 1; i < ids.size(); ++i) {
-        auto row = Output(hidden).subspan(i * table.cols, table.cols);
+        auto row = Output(hidden).subspan(i * table.cols(), table.cols());
         rmsnorm(row, norm, 1e-5f, row);
     }
     if (prompt_states)
         prompt_states(hidden);
-    std::vector<float> logits(table.rows);
-    matvec(table.data, Input(hidden).last(table.cols), logits, threads);
+    std::vector<float> logits(table.rows());
+    matvec(table, Input(hidden).last(table.cols()), logits, threads);
     return logits;
 }
 }
