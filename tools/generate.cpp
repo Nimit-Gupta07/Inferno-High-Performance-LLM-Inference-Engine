@@ -36,6 +36,7 @@ Json handle(const inferno::Weights& weights, const Json& request, const inferno:
     const auto mode = cache == "kv" ? inferno::CacheMode::kv : inferno::CacheMode::off;
     const auto result = inferno::generate(weights, ids, limit, trace, mode, threads);
     return {{"generated_ids", result.generated_ids}, {"stop_reason", result.eos ? "eos" : "limit"},
+            {"precision", weights.quantized() ? "int8" : "fp32"}, {"weight_bytes", weights.bytes()},
             {"prompt_tokens", ids.size()}, {"reused_tokens", 0},
             {"cache", cache}, {"evaluated_tokens", result.evaluated_tokens},
             {"threads", threads}, {"max_threads", inferno::max_threads()},

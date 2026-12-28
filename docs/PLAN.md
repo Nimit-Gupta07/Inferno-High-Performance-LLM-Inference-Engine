@@ -74,7 +74,7 @@ With FP32 K/V the raw storage per token is `2 × 30 × 3 × 64 × 4 = 46,080 byt
 
 Profile first. Keep a scalar fallback and allow independent switches for thread count, SIMD and quantization. Compare each kernel with its scalar output, including non-vector-width tails. Split independent output rows across workers and check that startup and synchronization costs do not dominate small workloads.
 
-Proposed INT8 baseline: one symmetric scale per weight row, explicit zero-row handling, FP32 activations and accumulation after dequantization. Keep norms in FP32. Record exactly which matrices were converted, scale overhead and runtime memory. Compare logit drift and top-1 agreement on fixed input IDs before reporting speed. Do not infer a speedup from file size.
+INT8 baseline (D-M4.2) uses one symmetric scale per weight row, explicit zero-row handling, FP32 activations and FP32 weight reconstruction with the existing double accumulator. Keep norms in FP32. Record exactly which matrices were converted, scale overhead and runtime memory. Compare logit drift and top-1 agreement on fixed input IDs before reporting speed. Do not infer a speedup from file size.
 
 ### M5 · Reuse across requests
 

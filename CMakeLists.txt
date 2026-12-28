@@ -67,4 +67,13 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/cache.py"
             $<TARGET_FILE:inferno_generate> "${INFERNO_TEST_WEIGHTS}")
     endif()
+    set(INFERNO_TEST_INT8_WEIGHTS "" CACHE PATH "Optional INT8 weights for dequantized parity")
+    if(INFERNO_TEST_INT8_WEIGHTS AND INFERNO_BUILD_CLI)
+        if(NOT numpy_status EQUAL 0)
+            message(FATAL_ERROR "INT8 inference test requires NumPy")
+        endif()
+        add_test(NAME int8_parity COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/int8.py"
+            $<TARGET_FILE:inferno_generate> "${INFERNO_TEST_INT8_WEIGHTS}")
+    endif()
 endif()

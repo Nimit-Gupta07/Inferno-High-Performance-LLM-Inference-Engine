@@ -1,5 +1,6 @@
 #include "inferno/block.hpp"
 #include "layer_kv.hpp"
+#include "matrix.hpp"
 
 #include <algorithm>
 #include <array>
@@ -58,15 +59,10 @@ void attention(Input query, Input keys, Input values, Output scores, Output cont
 std::vector<float> embed_tokens(const Weights& weights, std::span<const int> ids) {
     if (ids.empty() || ids.size() > max_positions)
         throw std::invalid_argument("expected 1 to 8192 tokens");
-    const auto table = weights.at("model.embed_tokens.weight");
+    const detail::Matrix table(weights, "model.embed_tokens.weight");
     std::vector<float> hidden(ids.size() * width);
-    for (std::size_t pos = 0; pos < ids.size(); ++pos) {
-        const auto id = static_cast<std::size_t>(ids[pos]);
-        if (id >= table.rows)
-            throw std::out_of_range("token ID outside vocabulary");
-        const auto row = table.data.subspan(id * width, width);
-        std::copy(row.begin(), row.end(), hidden.begin() + pos * width);
-    }
+    for (std::size_t pos = 0; pos < ids.size(); ++pos)
+        table.copy_row(static_cast<std::size_t>(ids[pos]), Output(hidden).subspan(pos * width, width));
     return hidden;
 }
 
@@ -80,13 +76,13 @@ void detail::append_block(const Weights& weights, std::size_t layer, Output hidd
     if (hidden.empty() || hidden.size() % width || hidden.size() > max_positions * width)
         throw std::invalid_argument("invalid decoder input shape");
     const auto prefix = "model.layers." + std::to_string(layer) + ".";
-    const auto weight = [&](const char* name) { return weights.at(prefix + name + ".weight").data; };
-    const auto input_norm = weight("input_layernorm");
+    const auto weight = [&](const char* name) { return detail::Matrix(weights, prefix + name + ".weight"); };
+    const auto input_norm = weights.at(prefix + "input_layernorm.weight").data;
     const auto wq = weight("self_attn.q_proj");
     const auto wk = weight("self_attn.k_proj");
     const auto wv = weight("self_attn.v_proj");
     const auto wo = weight("self_attn.o_proj");
-    const auto post_norm = weight("post_attention_layernorm");
+    const auto post_norm = weights.at(prefix + "post_attention_layernorm.weight").data;
     const auto w_gate = weight("mlp.gate_proj");
     const auto w_up = weight("mlp.up_proj");
     const auto w_down = weight("mlp.down_proj");

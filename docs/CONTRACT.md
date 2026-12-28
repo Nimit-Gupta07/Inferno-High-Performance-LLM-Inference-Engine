@@ -115,3 +115,9 @@ Offsets are absolute bytes in `weights.bin`. Entries follow manifest order witho
 For each row use scale = max(abs(row)) / 127, or 1 for an all-zero row. Round weight / scale to nearest with ties to even, clamp to [-127, 127] and reconstruct as code times scale. Reject nonfinite source weights and unrepresentable scales. Error statistics cover matrix elements only.
 
 `Weights::quantized()` identifies the mixed format. `quantized_at(name)` returns borrowed codes and scales. `at(name)` accepts only FP32 tensors. Both views require the owner to stay alive. `bytes()` counts tensor payload including scales and excludes metadata and allocator overhead.
+
+## M4.2 weight-only inference
+
+The model directory selects precision for the lifetime of the CLI process. Successful generation replies include `precision` (`fp32` or `int8`) and `weight_bytes` (the loaded tensor payload including scales). KV bytes, scratch space and process overhead are separate.
+
+For v2, embedding lookup expands only requested rows. Each projection reconstructs individual FP32 weights from signed codes and row scales during multiplication. The tied vocabulary head uses the same compressed table. Reductions use the FP32 path's double accumulator and return FP32. Activation, normalization, KV and trace formats stay unchanged. Both paths share the thread partitioning rules.
