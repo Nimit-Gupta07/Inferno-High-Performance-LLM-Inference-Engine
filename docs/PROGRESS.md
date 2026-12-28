@@ -119,3 +119,8 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - Tested M4.3 runtime 7a6de7c on branch `systems/m4-simd`. Ran `python bench/m4.py build-m4/inferno_generate.exe --threads 4 --runs 3` with system Python, NumPy and psutil. [Measurements and commands](../bench/M4.md) include per-trial timings and fixed-history logit checks.
 - All 48 timed requests across eight configurations matched their same-precision controls. Recomputed medians, throughput, payload counts and top-1 matches from all 16 records. Four-thread AVX2 chat medians were 1,336 ms FP32 and 943 ms INT8. INT8 still changes two of 16 fixed-history predictions and the chat stop reason.
 - M4 complete locally. Results cover two short fixture workloads on one host. Next M5 should establish the KV-only control, repeated-prefix traces, byte budget, forced eviction and output equivalence. Cross-request caching remains unimplemented.
+
+### 2026-12-28 | M5.1 | Systems | VERIFIED LOCALLY
+
+- Branch `systems/m5-prefix-cache` from local M4.4 b350586. Added immutable snapshots, isolated sessions and exact or extension reuse of a single prompt. No remote publication.
+- `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 -R "prefix|scalar" --output-on-failure` passed 3/3. Both real models matched KV-only logits, IDs, stops and active bytes through repeats, extensions, reset and a separate session. Next index multiple snapshots and expose prefix mode through the CLI.

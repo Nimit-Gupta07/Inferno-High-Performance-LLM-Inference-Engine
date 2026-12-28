@@ -2,6 +2,7 @@
 #include "inferno/block.hpp"
 #include "layer_kv.hpp"
 #include "matrix.hpp"
+#include "prefix.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -51,8 +52,10 @@ std::vector<float> forward(const Weights& weights, std::span<const int> ids,
     return evaluate(weights, ids, prompt_states, {}, 1, false);
 }
 
-Generation generate(const Weights& weights, std::span<const int> prompt,
-                    int max_new_tokens, const Trace& trace, CacheMode cache, int threads, bool simd) {
+namespace {
+Generation run(const Weights& weights, std::span<const int> prompt, int max_new_tokens,
+               const Trace& trace, CacheMode cache, int threads, bool simd,
+               detail::PrefixStore* store) {
     const auto start = Clock::now();
     if (prompt.empty() || max_new_tokens <= 0 || prompt.size() > detail::max_positions ||
         static_cast<std::size_t>(max_new_tokens) > detail::max_positions - prompt.size())
@@ -60,6 +63,10 @@ Generation generate(const Weights& weights, std::span<const int> prompt,
 
     if (threads < 1 || threads > max_threads())
         throw std::invalid_argument("unsupported thread count");
+    for (int id : prompt)
+        if (id < 0 || static_cast<std::size_t>(id) >= detail::vocabulary)
+            throw std::out_of_range("token ID outside vocabulary");
+
     Generation result;
     std::vector<detail::LayerKV> layers;
     if (cache == CacheMode::kv) {
@@ -69,18 +76,49 @@ Generation generate(const Weights& weights, std::span<const int> prompt,
             layers.emplace_back(capacity);
         result.kv_capacity_bytes = capacity * detail::bytes_per_position;
     }
+    detail::Match match;
+    std::optional<detail::Snapshot> pending;
+    if (store) {
+        const auto lookup = Clock::now();
+        match = store->find(prompt, simd);
+        const auto restore = Clock::now();
+        result.lookup_ms = elapsed_ms(lookup, restore);
+        if (match.snapshot) {
+            match.snapshot->restore(layers, match.count);
+            result.restore_ms = elapsed_ms(restore, Clock::now());
+            result.reused_tokens = match.count;
+        }
+    }
     std::vector<int> prefix(prompt.begin(), prompt.end());
     auto first = start;
     for (int step = 0; step < max_new_tokens; ++step) {
         std::span<const int> input(prefix);
-        if (!layers.empty() && step > 0)
+        if (step == 0)
+            input = input.subspan(result.reused_tokens);
+        else if (!layers.empty())
             input = input.last(1);
-        const auto logits = evaluate(weights, input, step == 0 ? trace : Trace{}, layers, threads, simd);
+
+        // Exact hits already have the distribution for the first token.
+        std::vector<float> computed;
+        Input logits;
+        if (input.empty()) {
+            logits = match.snapshot->logits();
+        } else {
+            const bool trace_prompt = step == 0 && !store;
+            computed = evaluate(weights, input, trace_prompt ? trace : Trace{}, layers, threads, simd);
+            logits = computed;
+        }
         result.evaluated_tokens += input.size();
         if (step == 0)
             result.prefill_ms = elapsed_ms(start, Clock::now());
         if (!std::all_of(logits.begin(), logits.end(), [](float x) { return std::isfinite(x); }))
             throw std::runtime_error("non-finite output logits");
+        if (store && step == 0 && !input.empty()) {
+            // Capture before feedback appends generated tokens. Publish only on success.
+            const auto capture = Clock::now();
+            pending.emplace(prompt, layers, logits);
+            result.snapshot_ms = elapsed_ms(capture, Clock::now());
+        }
         const auto best = std::max_element(logits.begin(), logits.end());
         const int token = static_cast<int>(best - logits.begin());
         result.generated_ids.push_back(token);
@@ -102,6 +140,27 @@ Generation generate(const Weights& weights, std::span<const int> prompt,
         result.kv_tokens = layers.front().size();
         result.kv_bytes = result.kv_tokens * detail::bytes_per_position;
     }
+    if (pending)
+        store->save(std::move(*pending), simd);
     return result;
+}
+}
+
+Generation generate(const Weights& weights, std::span<const int> prompt,
+                    int max_new_tokens, const Trace& trace, CacheMode cache, int threads, bool simd) {
+    return run(weights, prompt, max_new_tokens, trace, cache, threads, simd, nullptr);
+}
+
+PrefixSession::PrefixSession(const Weights& weights)
+    : weights_(weights), store_(std::make_unique<detail::PrefixStore>()) {}
+
+PrefixSession::~PrefixSession() = default;
+
+void PrefixSession::clear() { store_->clear(); }
+
+Generation PrefixSession::generate(std::span<const int> prompt, int max_new_tokens,
+                                   int threads, bool simd, const Trace& logits) {
+    return run(weights_, prompt, max_new_tokens, logits, CacheMode::kv, threads,
+               simd && avx2_available(), store_.get());
 }
 }

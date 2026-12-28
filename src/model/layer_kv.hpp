@@ -28,6 +28,9 @@ public:
     Output keys() { return {storage_.get(), used_ * kv_width}; }
     Output values() { return {storage_.get() + capacity_ * kv_width, used_ * kv_width}; }
 
+    Input keys() const { return {storage_.get(), used_ * kv_width}; }
+    Input values() const { return {storage_.get() + capacity_ * kv_width, used_ * kv_width}; }
+
     void extend(std::size_t count) {
         if (count > capacity_ - used_)
             throw std::out_of_range("KV capacity exceeded");

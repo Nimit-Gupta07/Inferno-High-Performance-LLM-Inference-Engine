@@ -83,3 +83,8 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - Compile only the specialized translation unit for AVX2. Check host support from baseline code before dispatching. Leave the scalar path enabled by default and expose the effective choice to callers.
 - Keep the M4.2 row reconstruction and double accumulation. Split each eight-element group across two double vectors. Handle incomplete rows without padding or overreads. Keep attention scores and RMSNorm on their existing path.
 - Compare SIMD with scalar at the same precision. Require identical greedy IDs and stops on the fixtures, and use the existing absolute and relative tolerances of 1e-4 on traced values.
+
+## D-M5.1 - Session-owned snapshots - 2026-12-28
+
+- Keep cross-request state in an explicit single-user PrefixSession bound to one immutable model. Preserve standalone generation and its diagnostic trace. A session callback receives only the per-step logits.
+- Copy all live prompt keys and values before feedback. Include next-token logits for exact repeats. Commit the snapshot after successful completion and always restore into fresh request-local buffers. Preserve absolute positions via the restored layer length.
