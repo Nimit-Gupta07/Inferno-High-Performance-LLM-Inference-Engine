@@ -91,6 +91,20 @@ void cache_bounds() {
 
 void interchange(const char* directory) {
     const inferno::Weights weights(directory);
+    if (weights.quantized()) {
+        const auto w = weights.quantized_at("matrix");
+        check(w.rows == 2 && w.cols == 3 && w.codes.size() == 6 &&
+              w.scales.size() == 2 && weights.bytes() == 26, "INT8 layout");
+        check(w.codes[0] == -127 && w.codes[1] == 64 && w.codes[2] == 127 &&
+              w.codes[3] == 0 && w.codes[4] == 0 && w.codes[5] == 0, "INT8 codes");
+        near(w.scales[0], 2.0f);
+        near(w.scales[1], 1.0f);
+        near(weights.at("input").data[2], 0.5f);
+        rejects<std::runtime_error>([&] { weights.at("matrix"); });
+        rejects<std::runtime_error>([&] { weights.quantized_at("input"); });
+        return;
+    }
+    rejects<std::runtime_error>([&] { weights.quantized_at("matrix"); });
     const auto w = weights.at("matrix");
     const auto x = weights.at("input");
     check(w.rows == 2 && w.cols == 3 && x.rows == 3 && x.cols == 1, "shape");
