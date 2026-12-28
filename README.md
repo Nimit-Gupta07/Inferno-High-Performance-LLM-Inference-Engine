@@ -59,6 +59,10 @@ python bench/decode.py build/inferno_generate --cache kv --threads 1 2 4 --runs 
 
 The JSON reply reports the requested `threads` and supported `max_threads`. A build without OpenMP accepts one thread only. Use `-DINFERNO_OPENMP=OFF` for that build. To reproduce the local comparisons see the [CPU benchmark notes](bench/README.md).
 
+### Compare CPU configurations
+
+The [eight-way M4 benchmark](bench/M4.md) compares FP32 and INT8, scalar and AVX2, and one and four threads. The fastest tested configuration used four threads and AVX2 with INT8 weights. For exact reference token agreement on the two prompts, use FP32 with four threads and AVX2.
+
 ### Enable SIMD projections
 
 Pass `--simd` to request AVX2 projections with either weight directory. The scalar path remains the default. Combine with `--threads` independently. Inspect `simd` in the stats to confirm that AVX2 ran. Unsupported builds and CPUs automatically use scalar projections.

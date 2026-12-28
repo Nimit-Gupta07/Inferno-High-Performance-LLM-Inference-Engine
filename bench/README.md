@@ -1,5 +1,7 @@
 # CPU decoding on two SmolLM2 prompts
 
+See the [M4 comparison](M4.md) for the full precision, SIMD and thread sweep with raw data. Earlier measurements below use separate runs and hardware.
+
 On the 37-token chat prompt, median model time for eight generated IDs fell from **19.70 s to 2.79 s** with request-local KV caching at one thread. With KV enabled, increasing the requested thread count from one to eight reduced the median from **2.79 s to 0.94 s** in a separate sweep. These are short local CPU tests with a warm model. They do not measure Python startup, tokenization, loading weights, JSON handling or terminal output.
 
 ## Reproduce
