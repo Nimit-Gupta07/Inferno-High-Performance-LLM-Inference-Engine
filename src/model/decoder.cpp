@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 
 namespace inferno {
@@ -113,7 +114,7 @@ Generation run(const Weights& weights, std::span<const int> prompt, int max_new_
             result.prefill_ms = elapsed_ms(start, Clock::now());
         if (!std::all_of(logits.begin(), logits.end(), [](float x) { return std::isfinite(x); }))
             throw std::runtime_error("non-finite output logits");
-        if (store && step == 0 && !input.empty()) {
+        if (store && step == 0 && !input.empty() && store->fits(prompt.size())) {
             // Capture before feedback appends generated tokens. Publish only on success.
             const auto capture = Clock::now();
             pending.emplace(prompt, layers, logits);
@@ -140,8 +141,12 @@ Generation run(const Weights& weights, std::span<const int> prompt, int max_new_
         result.kv_tokens = layers.front().size();
         result.kv_bytes = result.kv_tokens * detail::bytes_per_position;
     }
-    if (pending)
-        store->save(std::move(*pending), simd);
+    if (store) {
+        if (pending)
+            result.snapshot_saved = store->save(std::move(*pending), simd);
+        result.prefix_entries = store->size();
+        result.prefix_bytes = store->bytes();
+    }
     return result;
 }
 }
@@ -151,8 +156,8 @@ Generation generate(const Weights& weights, std::span<const int> prompt,
     return run(weights, prompt, max_new_tokens, trace, cache, threads, simd, nullptr);
 }
 
-PrefixSession::PrefixSession(const Weights& weights)
-    : weights_(weights), store_(std::make_unique<detail::PrefixStore>()) {}
+PrefixSession::PrefixSession(const Weights& weights, std::size_t budget)
+    : weights_(weights), store_(std::make_unique<detail::PrefixStore>(budget)) {}
 
 PrefixSession::~PrefixSession() = default;
 

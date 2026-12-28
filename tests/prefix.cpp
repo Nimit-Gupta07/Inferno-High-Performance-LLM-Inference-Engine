@@ -48,6 +48,47 @@ void verify(const Weights& weights) {
     compare(weights, session, {501}, 0);
     PrefixSession separate(weights);
     compare(weights, separate, {501}, 0);
+
+    session.clear();
+    compare(weights, session, {11, 24, 31, 40}, 0);
+    compare(weights, session, {11, 24, 31, 52}, 3);
+    compare(weights, session, {11, 25, 31, 40}, 1);
+    // A better match exists before the most recently inserted key.
+    compare(weights, session, {11, 24, 31, 40, 50}, 4);
+    compare(weights, session, {11, 24, 31, 39}, 3);
+    compare(weights, session, {11, 24, 31, 52}, 4);
+    // Shorter prompt needs its own last logit row the first time.
+    compare(weights, session, {11, 24, 31}, 2);
+    compare(weights, session, {11, 24, 31}, 3);
+    compare(weights, session, {11}, 0);
+    compare(weights, session, {11}, 1);
+    compare(weights, session, {11, 24, 31, 40}, avx2_available() ? 0 : 4, 2, false);
+    compare(weights, session, {11, 24, 31, 40}, 4, 2, true);
+
+    const IDs fresh{92, 12};
+    bool failed = false;
+    try {
+        session.generate(fresh, 2, 1, true, [](Input) { throw std::runtime_error("cancel"); });
+    } catch (const std::runtime_error&) {
+        failed = true;
+    }
+    check(failed, "expected canceled generation");
+    compare(weights, session, fresh, 0);
+
+    PrefixSession probe(weights);
+    const auto cold = probe.generate(a, 1);
+    check(cold.snapshot_saved && cold.prefix_entries == 1 && cold.prefix_bytes > cold.kv_bytes,
+          "cold snapshot missing");
+    PrefixSession limited(weights, cold.prefix_bytes);
+    const auto admitted = limited.generate(a, 1);
+    const auto skipped = limited.generate(fresh, 1);
+    const auto repeat = limited.generate(a, 1);
+    check(admitted.snapshot_saved && !skipped.snapshot_saved && !repeat.snapshot_saved &&
+          repeat.prefix_entries == 1 && repeat.prefix_bytes == cold.prefix_bytes &&
+          repeat.reused_tokens == a.size(), "budget or duplicate handling");
+    PrefixSession disabled(weights, 0);
+    compare(weights, disabled, a, 0, 1);
+    compare(weights, disabled, a, 0, 1);
 }
 }
 

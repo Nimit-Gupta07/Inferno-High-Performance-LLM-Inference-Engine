@@ -88,3 +88,9 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 
 - Keep cross-request state in an explicit single-user PrefixSession bound to one immutable model. Preserve standalone generation and its diagnostic trace. A session callback receives only the per-step logits.
 - Copy all live prompt keys and values before feedback. Include next-token logits for exact repeats. Commit the snapshot after successful completion and always restore into fresh request-local buffers. Preserve absolute positions via the restored layer length.
+
+## D-M5.2 - Token-ordered snapshot lookup - 2026-12-28
+
+- Use ordered sets over the exact ID sequences for each effective SIMD mode. In lexicographic order all sequences sharing a prefix are contiguous. The lower bound and its predecessor suffice to find a longest common prefix. No hash-collision assumption is needed. With N snapshots and at most P tokens per comparison, lookup takes O(P log(N + 1)) before restore.
+- A shorter incoming prompt can reuse all but its last token unless an exact snapshot supplies its own next-token logits. This avoids storing a full vocabulary distribution for every possible boundary.
+- Bound snapshot admission to 128 MiB by default, configurable at construction. Until M5.3, preserve existing entries and bypass insertion when full. The cap covers logical snapshot storage. Measure total process memory separately. See the [accounting contract](CONTRACT.md#m5-prefix-sessions).

@@ -20,7 +20,7 @@ Check the latest `main` and open pull requests before starting. Progress entries
 2. Repeat a prompt with a different question. Show how many tokens the engine reused, how many it processed, and how long the first token took.
 3. Shrink the cache budget to force evictions. Replay the same requests under different policies, check the outputs and compare latency, memory and hit rates.
 
-The C++ runtime executes all 30 SmolLM2 blocks, applies final RMSNorm and uses the embedding matrix to score the next token. Greedy decoding can retain keys and values for the current request. Sharing across requests is still planned. Python handles tokenization and text display.
+The C++ runtime executes all 30 SmolLM2 blocks, applies final RMSNorm and uses the embedding matrix to score the next token. Greedy decoding can retain keys and values for the current request. The optional prefix cache reuses matching token histories across independent requests in one process. Python handles tokenization and text display.
 
 ## Generate text with Inferno
 
@@ -36,6 +36,18 @@ python tools/generate.py build/inferno_generate "What is the capital of France?"
 On Windows use `build/inferno_generate.exe`. The text command uses chat formatting and a limit of eight new tokens by default. Use `--plain` for text completion, `--max-new-tokens 16` for a longer reply or `--offline` if the tokenizer is cached. See the [JSON Lines interface](docs/CONTRACT.md#m2-request-interface) for direct token input.
 
 The CLI uses nlohmann/json. CMake looks for an installed header, then downloads a SHA-256 pinned copy of v3.12.0 into the build directory if needed. For an offline build, point `-DINFERNO_JSON_INCLUDE_DIR=...` at the directory containing `nlohmann/json.hpp`. Use `-DINFERNO_BUILD_CLI=OFF` to build the library and diagnostics without JSON.
+
+### Reuse prompt prefixes across requests
+
+Keep one process open for multiple independent prompts from the same user. Pass additional prompts with `--next-prompt`. The wrapper still defaults to request-local KV caching.
+
+```sh
+python tools/generate.py build-m4/inferno_generate "The capital of France is" --next-prompt "The capital of Italy is" --next-prompt "The capital of France is" --cache prefix --plain --stats --max-new-tokens 2
+```
+
+With the pinned tokenizer each prompt has five tokens. The first request saves a snapshot. The second restores the three shared tokens and processes two new tokens. The third restores all five tokens from the first request. Look for `reused_tokens` of 0, 3 and 5. Generation still evaluates one feedback token per request for the second output ID.
+
+The default snapshot budget is 128 MiB. Use `--prefix-bytes 0` to disable retention. When full, the engine skips new insertions until reset. See the [session contract](docs/CONTRACT.md#m5-prefix-sessions) for JSON Lines requests, accounting and reset. Never share the same process across unrelated users.
 
 ### Check the request-local KV cache
 

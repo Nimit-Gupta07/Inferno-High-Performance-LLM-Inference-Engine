@@ -81,6 +81,9 @@ if(BUILD_TESTING)
     endif()
     set(INFERNO_TEST_WEIGHTS "" CACHE PATH "Optional FP32 weights for decoder parity tests")
     if(INFERNO_TEST_WEIGHTS AND INFERNO_BUILD_CLI)
+        add_test(NAME prefix_cli COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/prefix_cli.py"
+            $<TARGET_FILE:inferno_generate> "${INFERNO_TEST_WEIGHTS}")
         add_test(NAME cache_parity COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/cache.py"
             $<TARGET_FILE:inferno_generate> "${INFERNO_TEST_WEIGHTS}")

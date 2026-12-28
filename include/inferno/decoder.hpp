@@ -20,6 +20,9 @@ struct Generation {
     double ttft_ms = 0;
     double decode_ms = 0;
     std::size_t reused_tokens = 0;
+    std::size_t prefix_bytes = 0;
+    std::size_t prefix_entries = 0;
+    bool snapshot_saved = false;
     double lookup_ms = 0;
     double restore_ms = 0;
     double snapshot_ms = 0;
@@ -43,8 +46,9 @@ class PrefixSession {
     const Weights& weights_;
     std::unique_ptr<detail::PrefixStore> store_;
 public:
-    explicit PrefixSession(const Weights& weights);
-    PrefixSession(Weights&&) = delete;
+    static constexpr std::size_t default_budget = 128 * 1024 * 1024;
+    explicit PrefixSession(const Weights& weights, std::size_t budget = default_budget);
+    PrefixSession(Weights&&, std::size_t = default_budget) = delete;
     ~PrefixSession();
     void clear();
     // The optional diagnostic receives one logit vector per generated ID.

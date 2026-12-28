@@ -3,7 +3,9 @@
 #include "layer_kv.hpp"
 
 #include <algorithm>
-#include <optional>
+#include <array>
+#include <iterator>
+#include <set>
 
 namespace inferno::detail {
 using Tokens = std::span<const int>;
@@ -58,22 +60,71 @@ struct Match {
     std::size_t count = 0;
 };
 
+// All keys sharing a prefix are contiguous in lexicographic order. Therefore
+// a longest common prefix occurs at lower_bound or its immediate predecessor.
+struct ByTokens {
+    using is_transparent = void;
+    static Tokens key(const Snapshot& entry) { return entry.ids(); }
+    static Tokens key(Tokens ids) { return ids; }
+
+    template<class A, class B>
+    bool operator()(const A& a, const B& b) const {
+        const auto x = key(a), y = key(b);
+        return std::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end());
+    }
+};
+
 class PrefixStore {
-    std::optional<Snapshot> last_;
-    bool simd_ = false;
+    std::array<std::set<Snapshot, ByTokens>, 2> index_;
+    const std::size_t budget_;
+    std::size_t bytes_ = 0;
+
+    // Logical entry size. Index nodes and allocator overhead are separate.
+    static std::size_t charge(std::size_t tokens) {
+        return sizeof(Snapshot) + tokens * (bytes_per_position + sizeof(int))
+               + vocabulary * sizeof(float);
+    }
 public:
+    explicit PrefixStore(std::size_t budget) : budget_(budget) {}
+
     Match find(Tokens prompt, bool simd) const {
-        if (last_ && simd == simd_ && prompt.size() >= last_->ids().size() &&
-            std::equal(last_->ids().begin(), last_->ids().end(), prompt.begin()))
-            return {&*last_, last_->ids().size()};
-        return {};
+        const auto& index = index_[simd];
+        const auto next = index.lower_bound(prompt);
+        Match best;
+        auto consider = [&](const Snapshot& entry) {
+            const auto ids = entry.ids();
+            const auto end = std::mismatch(prompt.begin(), prompt.end(), ids.begin(), ids.end());
+            auto count = static_cast<std::size_t>(end.first - prompt.begin());
+            // A strict prefix of a saved prompt lacks logits at its endpoint.
+            // Re-evaluate its final token instead of using the longer prompt's logits.
+            if (count && count == prompt.size() && count < ids.size())
+                --count;
+            if (count > best.count)
+                best = {&entry, count};
+        };
+        if (next != index.end())
+            consider(*next);
+        if (next != index.begin() && best.count < prompt.size())
+            consider(*std::prev(next));
+        return best;
     }
 
-    void save(Snapshot&& snapshot, bool simd) {
-        last_ = std::move(snapshot);
-        simd_ = simd;
+    bool fits(std::size_t tokens) const { return charge(tokens) <= budget_ - bytes_; }
+
+    bool save(Snapshot&& snapshot, bool simd) {
+        const auto tokens = snapshot.ids().size();
+        if (!fits(tokens) || !index_[simd].insert(std::move(snapshot)).second)
+            return false;
+        bytes_ += charge(tokens);
+        return true;
     }
 
-    void clear() { last_.reset(); }
+    std::size_t bytes() const { return bytes_; }
+    std::size_t size() const { return index_[0].size() + index_[1].size(); }
+    void clear() {
+        for (auto& index : index_)
+            index.clear();
+        bytes_ = 0;
+    }
 };
 }

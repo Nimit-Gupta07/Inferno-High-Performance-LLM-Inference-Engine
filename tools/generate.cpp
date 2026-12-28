@@ -1,6 +1,7 @@
 #include "inferno/decoder.hpp"
 #include <nlohmann/json.hpp>
 
+#include <charconv>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -15,15 +16,25 @@ int integer(const Json& value, int minimum, int maximum) {
     return value.get<int>();
 }
 
-Json handle(const inferno::Weights& weights, const Json& request, const inferno::Trace& trace) {
+Json handle(const inferno::Weights& weights, inferno::PrefixSession& session,
+            const Json& request, const inferno::Trace& trace) {
+    if (!trace && request.is_object() && request.size() == 1 &&
+        request.contains("clear_prefix") && request.at("clear_prefix") == true) {
+        session.clear();
+        return {{"prefix_entries", 0}, {"prefix_bytes", 0}};
+    }
+    if (request.contains("clear_prefix"))
+        throw std::invalid_argument("clear_prefix requires a separate control request");
     if (!request.is_object() || !request.contains("input_ids") ||
         !request.contains("max_new_tokens"))
         throw std::invalid_argument("expected input_ids and max_new_tokens");
     if (request.value("sampling", "greedy") != "greedy")
         throw std::invalid_argument("only greedy sampling is supported");
     const auto cache = request.value("cache", "off");
-    if (cache != "off" && cache != "kv")
-        throw std::invalid_argument("cache must be off or kv");
+    if (cache != "off" && cache != "kv" && cache != "prefix")
+        throw std::invalid_argument("cache must be off, kv or prefix");
+    if (cache == "prefix" && trace)
+        throw std::invalid_argument("full prompt traces require off or kv mode");
     const auto& input = request.at("input_ids");
     if (!input.is_array() || input.empty() || input.size() > 8192)
         throw std::invalid_argument("expected a nonempty input_ids array within context");
@@ -35,10 +46,12 @@ Json handle(const inferno::Weights& weights, const Json& request, const inferno:
         ids.push_back(integer(id, 0, 49151));
     const auto mode = cache == "kv" ? inferno::CacheMode::kv : inferno::CacheMode::off;
     const bool simd = request.value("simd", false) && inferno::avx2_available();
-    const auto result = inferno::generate(weights, ids, limit, trace, mode, threads, simd);
-    return {{"generated_ids", result.generated_ids}, {"stop_reason", result.eos ? "eos" : "limit"},
+    const auto result = cache == "prefix"
+        ? session.generate(ids, limit, threads, simd)
+        : inferno::generate(weights, ids, limit, trace, mode, threads, simd);
+    Json response = {{"generated_ids", result.generated_ids}, {"stop_reason", result.eos ? "eos" : "limit"},
             {"precision", weights.quantized() ? "int8" : "fp32"}, {"weight_bytes", weights.bytes()},
-            {"prompt_tokens", ids.size()}, {"reused_tokens", 0},
+            {"prompt_tokens", ids.size()}, {"reused_tokens", result.reused_tokens},
             {"cache", cache}, {"evaluated_tokens", result.evaluated_tokens},
             {"simd", simd}, {"avx2_available", inferno::avx2_available()},
             {"threads", threads}, {"max_threads", inferno::max_threads()},
@@ -46,21 +59,41 @@ Json handle(const inferno::Weights& weights, const Json& request, const inferno:
             {"kv_capacity_bytes", result.kv_capacity_bytes},
             {"prefill_ms", result.prefill_ms}, {"ttft_ms", result.ttft_ms},
             {"decode_ms", result.decode_ms}};
+    if (cache == "prefix") {
+        response["prefix_entries"] = result.prefix_entries;
+        response["prefix_bytes"] = result.prefix_bytes;
+        response["snapshot_saved"] = result.snapshot_saved;
+        response["lookup_ms"] = result.lookup_ms;
+        response["restore_ms"] = result.restore_ms;
+        response["snapshot_ms"] = result.snapshot_ms;
+    }
+    return response;
 }
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 && !(argc == 4 && std::string_view(argv[2]) == "--trace")) {
-        std::cerr << "usage: inferno_generate WEIGHTS_DIR [--trace FILE]\n";
+    const bool tracing = argc == 4 && std::string_view(argv[2]) == "--trace";
+    const bool custom_budget = argc == 4 && std::string_view(argv[2]) == "--prefix-bytes";
+    if (argc != 2 && !tracing && !custom_budget) {
+        std::cerr << "usage: inferno_generate WEIGHTS_DIR [--trace FILE | --prefix-bytes N]\n";
         return 2;
     }
     try {
+        std::size_t budget = inferno::PrefixSession::default_budget;
+        if (custom_budget) {
+            const std::string_view value(argv[3]);
+            const auto end = value.data() + value.size();
+            const auto parsed = std::from_chars(value.data(), end, budget);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+                throw std::invalid_argument("expected nonnegative prefix byte budget");
+        }
         const inferno::Weights weights(argv[1]);
         if (weights.profile() != "smollm2-135m-instruct")
             throw std::invalid_argument("expected SmolLM2 weights");
+        inferno::PrefixSession session(weights, budget);
         inferno::Trace trace;
         std::ofstream output;
-        if (argc == 4) {
+        if (tracing) {
             if (std::filesystem::exists(argv[3]))
                 throw std::invalid_argument("trace file already exists");
             output.exceptions(std::ios::failbit | std::ios::badbit);
@@ -73,7 +106,7 @@ int main(int argc, char** argv) {
         while (std::getline(std::cin, line)) {
             Json response;
             try {
-                response = handle(weights, Json::parse(line), trace);
+                response = handle(weights, session, Json::parse(line), trace);
             } catch (const std::exception& e) {
                 response = {{"error", e.what()}};
             }

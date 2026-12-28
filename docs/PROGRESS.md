@@ -124,3 +124,10 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 
 - Branch `systems/m5-prefix-cache` from local M4.4 b350586. Added immutable snapshots, isolated sessions and exact or extension reuse of a single prompt. No remote publication.
 - `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 -R "prefix|scalar" --output-on-failure` passed 3/3. Both real models matched KV-only logits, IDs, stops and active bytes through repeats, extensions, reset and a separate session. Next index multiple snapshots and expose prefix mode through the CLI.
+
+### 2026-12-28 | M5.2 | Systems | VERIFIED LOCALLY
+
+- Branch `systems/m5-prefix-cache` from M5.1 521b33f. Added ordered longest-prefix matching, separate effective SIMD indexes, bounded admission, reset and a multiple-prompt wrapper. See D-M5.2 and the [session contract](CONTRACT.md#m5-prefix-sessions).
+- `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 --output-on-failure` passed 8/8. FP32 and INT8 matched ordinary KV logits at every step in the C++ prefix tests. Rebuilt and ran `build-m4/inferno_tests.exe` with additional snapshot ownership and restore checks. `ctest --test-dir build-m4-portable --output-on-failure` passed 3/3 without AVX2 or OpenMP.
+- Ran the README France/Italy/France example with `--offline --simd --threads 4`. It reused 0, 3 and 5 of 5 prompt tokens. Two identical INT8 requests with `--prefix-bytes 0` each reused zero positions and retained zero bytes.
+- Local only. M5.3 should extend the logical cap with full metadata accounting, eviction policies and forced-eviction tests. No policy performance claims yet.
