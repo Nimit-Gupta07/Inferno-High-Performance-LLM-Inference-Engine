@@ -28,5 +28,5 @@ enum class CacheMode { off, kv };
 
 Generation generate(const Weights& weights, std::span<const int> prompt,
                     int max_new_tokens, const Trace& trace = {}, CacheMode cache = CacheMode::off,
-                    int threads = 1);
+                    int threads = 1, bool simd = false);
 }

@@ -35,20 +35,29 @@ def compare(commands, body, case):
         raise RuntimeError("wrong weight format")
     if fp["generated_ids"] != case["generated_ids"] or fp["stop_reason"] != case["stop_reason"]:
         raise RuntimeError("FP32 differs from the pinned reference")
+    fixed = fixed_history(commands["int8"], body, fp, q, logits)
+    return dict(fp32=fp, int8=q), drift_metrics(baseline, fixed)
+
+
+def fixed_history(command, body, fp, q, logits):
     # At the first mismatch the input histories are still identical. After that
     # explicitly feed the FP32 continuation, even if INT8 emitted EOS earlier.
-    fixed = np.empty_like(baseline)
+    fixed = np.empty((len(fp["generated_ids"]), 49152), dtype=logits.dtype)
     diverged = False
     for i, token in enumerate(fp["generated_ids"]):
         if diverged:
             ids = body["input_ids"] + fp["generated_ids"][:i]
-            _, row = trace(commands["int8"], dict(body, input_ids=ids, max_new_tokens=1))
+            _, row = trace(command, dict(body, input_ids=ids, max_new_tokens=1))
             fixed[i] = row[0]
         else:
             fixed[i] = logits[i]
             diverged = q["generated_ids"][i] != token
+    return fixed
+
+
+def drift_metrics(baseline, fixed):
     diff = np.abs(fixed.astype(np.float64) - baseline)
-    return dict(fp32=fp, int8=q), dict(
+    return dict(
         steps=len(fixed), top1_matches=int((fixed.argmax(1) == baseline.argmax(1)).sum()),
         fixed_int8_ids=fixed.argmax(1).tolist(), mean_abs=float(diff.mean()),
         max_abs=float(diff.max()), rmse=float(np.sqrt(np.square(diff).mean())))

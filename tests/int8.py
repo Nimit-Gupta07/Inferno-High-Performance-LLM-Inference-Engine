@@ -6,7 +6,7 @@ import tempfile
 
 import numpy as np
 
-from cache import ROOT, check, trace
+from cache import ROOT, check, check_simd, trace
 
 sys.path.insert(0, str(ROOT / "tools"))
 from weights import write_weights
@@ -47,6 +47,8 @@ def verify(executable, weights, reference):
             check(actual["weight_bytes"] == (weights / "weights.bin").stat().st_size, "payload")
             for key in ("generated_ids", "stop_reason"):
                 check(actual[key] == expected[key], f"{name}: {key}")
+            if cache == "kv" and count == threads:
+                check_simd([executable, weights], request, actual, data)
             check(data == baseline, f"{name}: states or logits differ from expanded model")
         print(f"{name}: identical to reconstructed FP32", flush=True)
 

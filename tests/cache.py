@@ -1,5 +1,6 @@
 """Optional real-weight regression. No Python ML packages or network required."""
 import argparse
+import math
 import json
 from pathlib import Path
 import subprocess
@@ -48,6 +49,21 @@ def trace(command, request):
     return response, data
 
 
+def check_simd(command, request, scalar, baseline):
+    threads = min(4, scalar["max_threads"])
+    result, data = trace(command, dict(request, simd=True, threads=threads))
+    check(result["simd"] == scalar["avx2_available"], "incorrect SIMD dispatch")
+    check(not scalar["simd"], "SIMD must be opt-in")
+    for field in ("generated_ids", "stop_reason", "precision", "kv_bytes"):
+        check(result[field] == scalar[field], f"SIMD changed {field}")
+    if data != baseline:
+        check(result["simd"], "fallback changed scalar trace")
+        for i, (actual, wanted) in enumerate(zip(memoryview(data).cast("f"),
+                                                 memoryview(baseline).cast("f"))):
+            check(math.isfinite(actual) and abs(actual - wanted) <= 1e-4 * (1 + abs(wanted)),
+                  f"SIMD trace differs at {i}: {actual} vs {wanted}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -66,6 +82,7 @@ def main():
         check(cached["generated_ids"] == full["generated_ids"], f"{name}: cached IDs")
         check(cached["stop_reason"] == full["stop_reason"], f"{name}: cached stop")
         check(actual == baseline, f"{name}: prompt states or per-step logits changed")
+        check_simd(command, dict(request, cache="kv", max_new_tokens=limit), cached, actual)
         if full["max_threads"] > 1:
             threads = min(4, full["max_threads"])
             parallel, threaded = trace(command, dict(request, cache="kv", threads=threads))
@@ -76,7 +93,7 @@ def main():
 
     a = dict(input_ids=[504], max_new_tokens=3, cache="kv")
     b = dict(input_ids=[314, 314, 314], max_new_tokens=1, cache="kv")
-    invalid = [dict(a, cache="unknown"), dict(a, input_ids=[]), dict(a, input_ids=[49152]),
+    invalid = [dict(a, simd="on"), dict(a, cache="unknown"), dict(a, input_ids=[]), dict(a, input_ids=[49152]),
                dict(a, max_new_tokens=8192), dict(a, threads=0), dict(a, threads=1.5)]
     valid = [a, b, a, dict(input_ids=a["input_ids"], max_new_tokens=3)]
     replies = run(command, [a, *invalid, *valid[1:]])

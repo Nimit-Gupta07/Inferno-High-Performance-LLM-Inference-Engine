@@ -34,11 +34,13 @@ Json handle(const inferno::Weights& weights, const Json& request, const inferno:
     for (const auto& id : input)
         ids.push_back(integer(id, 0, 49151));
     const auto mode = cache == "kv" ? inferno::CacheMode::kv : inferno::CacheMode::off;
-    const auto result = inferno::generate(weights, ids, limit, trace, mode, threads);
+    const bool simd = request.value("simd", false) && inferno::avx2_available();
+    const auto result = inferno::generate(weights, ids, limit, trace, mode, threads, simd);
     return {{"generated_ids", result.generated_ids}, {"stop_reason", result.eos ? "eos" : "limit"},
             {"precision", weights.quantized() ? "int8" : "fp32"}, {"weight_bytes", weights.bytes()},
             {"prompt_tokens", ids.size()}, {"reused_tokens", 0},
             {"cache", cache}, {"evaluated_tokens", result.evaluated_tokens},
+            {"simd", simd}, {"avx2_available", inferno::avx2_available()},
             {"threads", threads}, {"max_threads", inferno::max_threads()},
             {"kv_tokens", result.kv_tokens}, {"kv_bytes", result.kv_bytes},
             {"kv_capacity_bytes", result.kv_capacity_bytes},

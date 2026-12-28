@@ -35,5 +35,5 @@ public:
     }
 };
 
-void append_block(const Weights& weights, std::size_t layer, Output hidden, LayerKV& kv, int threads);
+void append_block(const Weights& weights, std::size_t layer, Output hidden, LayerKV& kv, int threads, bool simd);
 }

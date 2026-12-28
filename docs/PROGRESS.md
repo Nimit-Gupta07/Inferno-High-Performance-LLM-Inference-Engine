@@ -107,3 +107,15 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - Windows Clang Release OpenMP. Configured both weight paths per README. `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 --output-on-failure` passed 5/5. INT8 matched the independently expanded checkpoint byte for byte on plain, chat and boundary traces. `python tools/compare_decoder.py build-m4/inferno_generate.exe --cache kv --threads 4` passed the standard FP32 PyTorch comparison. The prior all-layer caveat remains.
 - `python bench/precision.py build-m4/inferno_generate.exe --threads 4 --runs 3` measured 14/16 top-1 agreements on fixed histories. Chat peak working set fell from 520.40 to 136.50 MiB while median latency rose from 2694 to 3338 ms. See [samples and limitations](../bench/README.md#weight-precision).
 - Local only. Next M4.3 should test SIMD against both scalar paths with separate switches and tail coverage. Keep INT8 drift and stop changes visible.
+
+### 2026-12-28 | M4.3 | Systems | VERIFIED LOCALLY
+
+- Branch `systems/m4-simd` from local M4.2 9988b7b. Added optional AVX2 FP32 and INT8 projection kernels, runtime selection and tail checks. See D-M4.3. M4.2 reported merged by the maintainer.
+- Windows x64 Clang 23.1.8 Release. `cmake --build build-m4 --parallel 3` then `ctest --test-dir build-m4 --output-on-failure` passed 5/5 including both real-weight SIMD comparisons. `python tools/compare_decoder.py build-m4/inferno_generate.exe --cache kv --threads 4 --simd` passed standard FP32 PyTorch checks for both prompts. The separate all-layer caveat remains.
+- A second build with `-DINFERNO_AVX2=OFF -DINFERNO_OPENMP=OFF` passed 3/3 portable tests. An INT8 generation request with SIMD enabled returned scalar mode. Next run the eight-way M4.4 benchmark. Local only.
+
+### 2026-12-28 | M4.4 | Systems | VERIFIED LOCALLY
+
+- Tested M4.3 runtime 7a6de7c on branch `systems/m4-simd`. Ran `python bench/m4.py build-m4/inferno_generate.exe --threads 4 --runs 3` with system Python, NumPy and psutil. [Measurements and commands](../bench/M4.md) include per-trial timings and fixed-history logit checks.
+- All 48 timed requests across eight configurations matched their same-precision controls. Recomputed medians, throughput, payload counts and top-1 matches from all 16 records. Four-thread AVX2 chat medians were 1,336 ms FP32 and 943 ms INT8. INT8 still changes two of 16 fixed-history predictions and the chat stop reason.
+- M4 complete locally. Results cover two short fixture workloads on one host. Next M5 should establish the KV-only control, repeated-prefix traces, byte budget, forced eviction and output equivalence. Cross-request caching remains unimplemented.

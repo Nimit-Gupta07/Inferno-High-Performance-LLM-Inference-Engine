@@ -121,3 +121,9 @@ For each row use scale = max(abs(row)) / 127, or 1 for an all-zero row. Round we
 The model directory selects precision for the lifetime of the CLI process. Successful generation replies include `precision` (`fp32` or `int8`) and `weight_bytes` (the loaded tensor payload including scales). KV bytes, scratch space and process overhead are separate.
 
 For v2, embedding lookup expands only requested rows. Each projection reconstructs individual FP32 weights from signed codes and row scales during multiplication. The tied vocabulary head uses the same compressed table. Reductions use the FP32 path's double accumulator and return FP32. Activation, normalization, KV and trace formats stay unchanged. Both paths share the thread partitioning rules.
+
+## M4.3 SIMD dispatch
+
+The optional JSON boolean `simd` defaults to false. An explicit true requests AVX2 for attention projections, feed-forward projections and the tied output. The response includes `avx2_available` for this binary and host, plus `simd` for the effective mode. An unsupported request falls back to scalar. Non-boolean values are rejected. Thread count, precision and KV mode are independent.
+
+The C++ matvec, decoder_block and generate APIs accept a trailing SIMD boolean after threads. Scalar reductions retain their order. SIMD accumulates eight lanes in double precision before a horizontal sum and scalar tail. Different reduction order can change rounding. Activations and row reconstruction stay FP32.

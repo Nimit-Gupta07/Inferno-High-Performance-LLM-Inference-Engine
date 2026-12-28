@@ -41,11 +41,11 @@ public:
         }
     }
 
-    friend void matvec(const Matrix& matrix, Input x, Output y, int threads) {
+    friend void matvec(const Matrix& matrix, Input x, Output y, int threads, bool simd) {
         if (const auto* q = std::get_if<QuantizedTensor>(&matrix.view_))
-            matvec_int8(q->codes, q->scales, x, y, threads);
+            matvec_int8(q->codes, q->scales, x, y, threads, simd);
         else
-            inferno::matvec(std::get<Tensor>(matrix.view_).data, x, y, threads);
+            inferno::matvec(std::get<Tensor>(matrix.view_).data, x, y, threads, simd);
     }
 };
 }
