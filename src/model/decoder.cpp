@@ -114,7 +114,7 @@ Generation run(const Weights& weights, std::span<const int> prompt, int max_new_
             result.prefill_ms = elapsed_ms(start, Clock::now());
         if (!std::all_of(logits.begin(), logits.end(), [](float x) { return std::isfinite(x); }))
             throw std::runtime_error("non-finite output logits");
-        if (store && step == 0 && !input.empty() && store->fits(prompt.size())) {
+        if (store && step == 0 && !input.empty() && store->can_capture(prompt.size())) {
             // Capture before feedback appends generated tokens. Publish only on success.
             const auto capture = Clock::now();
             pending.emplace(prompt, layers, logits);
@@ -142,10 +142,9 @@ Generation run(const Weights& weights, std::span<const int> prompt, int max_new_
         result.kv_bytes = result.kv_tokens * detail::bytes_per_position;
     }
     if (store) {
-        if (pending)
-            result.snapshot_saved = store->save(std::move(*pending), simd);
-        result.prefix_entries = store->size();
-        result.prefix_bytes = store->bytes();
+        const auto admission = Clock::now();
+        store->finish(match, prompt.size(), simd, pending, result);
+        result.admission_ms = elapsed_ms(admission, Clock::now());
     }
     return result;
 }
@@ -156,15 +155,29 @@ Generation generate(const Weights& weights, std::span<const int> prompt,
     return run(weights, prompt, max_new_tokens, trace, cache, threads, simd, nullptr);
 }
 
-PrefixSession::PrefixSession(const Weights& weights, std::size_t budget)
-    : weights_(weights), store_(std::make_unique<detail::PrefixStore>(budget)) {}
+PrefixSession::PrefixSession(const Weights& weights, std::size_t budget, EvictionPolicy policy)
+    : weights_(weights), store_(std::make_unique<detail::PrefixStore>(budget, policy)) {}
 
 PrefixSession::~PrefixSession() = default;
 
-void PrefixSession::clear() { store_->clear(); }
+PrefixStats PrefixSession::stats() const { return store_->stats(); }
+
+void PrefixSession::clear() {
+    if (busy_)
+        throw std::logic_error("cannot clear an active prefix session");
+    store_->clear();
+}
 
 Generation PrefixSession::generate(std::span<const int> prompt, int max_new_tokens,
                                    int threads, bool simd, const Trace& logits) {
+    // A logit callback must not invalidate a borrowed snapshot or its usage record.
+    if (busy_)
+        throw std::logic_error("prefix session already active");
+    busy_ = true;
+    struct Reset {
+        bool& busy;
+        ~Reset() { busy = false; }
+    } reset{busy_};
     return run(weights_, prompt, max_new_tokens, logits, CacheMode::kv, threads,
                simd && avx2_available(), store_.get());
 }

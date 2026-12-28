@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--next-prompt", action="append", default=[],
                         help="Additional independent prompt in the same engine process (repeatable)")
     parser.add_argument("--prefix-bytes", type=int, help="Retained snapshot budget for prefix mode")
+    parser.add_argument("--prefix-policy", choices=("fifo", "lru", "lfu"),
+                        help="Prefix eviction policy (default: lru)")
     parser.add_argument("--plain", action="store_true", help="Complete text without chat formatting")
     parser.add_argument("--max-new-tokens", type=int, default=8)
     parser.add_argument("--cache", choices=("off", "kv", "prefix"), default="kv")
@@ -31,15 +33,19 @@ def main():
     parser.add_argument("--weights", type=Path, default=ROOT / "artifacts" / "smollm2-fp32")
     args = parser.parse_args()
 
+    if args.cache != "prefix" and (args.prefix_bytes is not None or args.prefix_policy):
+        parser.error("--prefix-bytes and --prefix-policy require --cache prefix")
+    if args.prefix_bytes is not None and args.prefix_bytes < 0:
+        parser.error("--prefix-bytes requires a nonnegative value")
     tokenizer = AutoTokenizer.from_pretrained(
         MODEL_ID, revision=REVISION, cache_dir=str(ROOT / "artifacts" / "hf-cache"),
         local_files_only=args.offline,
     )
     command = [args.executable.resolve(), args.weights]
     if args.prefix_bytes is not None:
-        if args.prefix_bytes < 0 or args.cache != "prefix":
-            parser.error("--prefix-bytes requires --cache prefix and a nonnegative value")
         command.extend(["--prefix-bytes", str(args.prefix_bytes)])
+    if args.prefix_policy:
+        command.extend(["--prefix-policy", args.prefix_policy])
     requests = []
     for prompt in [args.prompt, *args.next_prompt]:
         if args.plain:

@@ -130,7 +130,7 @@ The C++ matvec, decoder_block and generate APIs accept a trailing SIMD boolean a
 
 ## M5 prefix sessions
 
-Run `inferno_generate WEIGHTS_DIR [--prefix-bytes N]` once per trusted stream. In C++ construct `PrefixSession session(weights)` and call `session.generate(ids, limit, threads, simd)` sequentially. Keep the same immutable weights alive throughout. Use one session per user, tokenizer/template revision and model. Start a fresh process or session when that context changes. The index separates effective scalar and AVX2 modes. Thread counts may vary because threads partition independent rows.
+Run `inferno_generate WEIGHTS_DIR [--prefix-bytes N] [--prefix-policy fifo|lru|lfu]` once per trusted stream. In C++ construct `PrefixSession session(weights)` and call `session.generate(ids, limit, threads, simd)` sequentially. Keep the same immutable weights alive throughout. Use one session per user, tokenizer/template revision and model. Start a fresh process or session when that context changes. The index separates effective scalar and AVX2 modes. Thread counts may vary because threads partition independent rows.
 
 Send each object on its own line. The final control request clears both indexes. Ordinary KV and off requests leave the indexes untouched.
 
@@ -144,7 +144,44 @@ Send each object on its own line. The final control request clears both indexes.
 - The three requests reuse 0, 3 and 4 prompt tokens with sufficient space. Only completed prompt snapshots enter the index. Generated tokens are private to the active request. No data persists on disk.
 - An exact hit restores the saved first logit row. When a new prompt ends inside a longer snapshot, the runtime restores all but its final token and evaluates that token to get the right logits. The new endpoint can then be cached. Matching always starts at token zero.
 - `reused_tokens` counts actual restored positions. For prompt length P, reused count R and G generated tokens, `evaluated_tokens` equals P − R + G − 1. Live and reserved KV counters include restored positions. A full hit with one output evaluates zero new positions.
-- `lookup_ms` and `restore_ms` are included in prefill and TTFT. `snapshot_ms` measures capture after prefill and before first selection. TTFT includes capture. Index insertion after decode is outside these timers.
-- `prefix_entries` and `prefix_bytes` describe retained snapshots after this request. Each entry charges the snapshot object, token IDs, 46,080 KV bytes per token and 196,608 bytes of FP32 logits. Separate entries copy shared rows. Tree nodes, allocator overhead, active buffers and model weights are outside this logical budget.
-- The default is 128 MiB per session. Zero disables admission. Entries that do not fit are skipped without eviction. `snapshot_saved` indicates a new insertion. Exact repeats do not duplicate entries. Eviction policies are planned for M5.3.
+- `lookup_ms` and `restore_ms` are included in prefill and TTFT. `snapshot_ms` measures capture after prefill and before first selection. TTFT includes capture. After decoding, `admission_ms` covers bookkeeping, victim selection and insertion. It is separate from TTFT and decode time.
+- `prefix_entries` and `prefix_bytes` describe retained snapshots after this request. `snapshot_saved` indicates a new insertion. Exact repeats do not duplicate entries. See the eviction rules below.
 - Full-prompt `--trace` requires KV or off mode. The optional final C++ session callback receives the 49,152 logits at each generated step, including the first step on exact hits.
+
+### M5.3 eviction and accounting
+
+Choose the budget and policy once per process. In C++, use `PrefixSession session(weights, budget, EvictionPolicy::lfu)`. Defaults are 128 MiB and LRU. The scalar and AVX2 indexes share a single budget and logical clock. For a successful request, a partial or exact hit increments the chosen entry's frequency and updates its last use. Admission starts a new entry at zero hits. When a request both hits and inserts, the hit comes first.
+
+| Policy | First victim | Tie-break |
+| --- | --- | --- |
+| FIFO | Oldest insertion | Unique insertion sequence |
+| LRU | Oldest last use, counting admission as use | Oldest insertion |
+| LFU | Fewest hits since insertion | Oldest last use, then oldest insertion |
+
+At the end of a successful generation the session evicts as many entries as necessary before inserting a fitting snapshot. A zero budget disables retention. A snapshot larger than the entire budget is skipped without eviction. An oversized prompt may still reuse a smaller prefix. Active snapshots are protected by single-request execution. Recursive generation and clearing from a callback are rejected. Failed generation leaves usage, entries and counters unchanged.
+
+**Response fields.** `prefix_policy` gives the active policy and `evictions` counts victims for this request alone. The cumulative `prefix_stats` object reports the following fields. C++ callers can read `session.stats()` between requests.
+
+| Fields | Meaning |
+| --- | --- |
+| `hits`, `exact_hits`, `misses` | Any positive reuse counts as a hit. Exact hits are a subset. Other prefix requests are misses. |
+| `prompt_tokens`, `reused_tokens` | Cumulative input and restored tokens. Divide restored by input for token reuse rate. |
+| `evictions`, `evicted_bytes`, `skipped` | Entries removed, their total charge and skipped admissions including zero capacity. |
+| `budget_bytes`, `peak_bytes` | Session limit and highest retained charge since reset. |
+| `kv_bytes`, `token_bytes`, `logit_bytes`, `metadata_bytes` | Current retained byte breakdown. The sum equals top-level `prefix_bytes`. |
+
+Each stored token uses 46,080 KV bytes and one integer ID. Each snapshot stores 196,608 bytes of FP32 logits. Metadata includes the full map-node allocation (snapshot, policy record, tree links and padding) and any spare vector capacity. Overlapping snapshots own their own copies. The cap covers retained entries. Model weights, fixed session state, allocator bookkeeping, the active request and the temporary admission candidate contribute separately to process memory. Top-level `kv_bytes` and `kv_capacity_bytes` measure active request KV. Clearing the session resets all totals and the peak, retaining the configured policy and limit.
+
+**Example.** Start a fresh process per policy with `--prefix-bytes 500000`. Send the following request six times, replacing 11 with each successive ID in `[11, 22, 11, 33, 22, 33]`.
+
+```json
+{"input_ids":[11],"cache":"prefix","max_new_tokens":1,"simd":true}
+```
+
+| Policy | Reused tokens per request | Hits | Evictions |
+| --- | --- | ---: | ---: |
+| FIFO | 0, 0, 1, 0, 1, 1 | 3 | 1 |
+| LRU | 0, 0, 1, 0, 0, 1 | 2 | 2 |
+| LFU | 0, 0, 1, 0, 0, 0 | 1 | 3 |
+
+This short trace checks the policy rules. It deliberately favors FIFO. Workload-level comparisons belong to M5.5.

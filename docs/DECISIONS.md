@@ -94,3 +94,10 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - Use ordered sets over the exact ID sequences for each effective SIMD mode. In lexicographic order all sequences sharing a prefix are contiguous. The lower bound and its predecessor suffice to find a longest common prefix. No hash-collision assumption is needed. With N snapshots and at most P tokens per comparison, lookup takes O(P log(N + 1)) before restore.
 - A shorter incoming prompt can reuse all but its last token unless an exact snapshot supplies its own next-token logits. This avoids storing a full vocabulary distribution for every possible boundary.
 - Bound snapshot admission to 128 MiB by default, configurable at construction. Until M5.3, preserve existing entries and bypass insertion when full. The cap covers logical snapshot storage. Measure total process memory separately. See the [accounting contract](CONTRACT.md#m5-prefix-sessions).
+
+## D-M5.3 - Budgeted eviction - 2026-12-28
+
+- Supersedes the full-cache bypass in D-M5.2. Default to LRU per D-004 and select FIFO or LFU at session creation. Keep one budget and one logical event clock across the scalar and AVX2 indexes. Only the selected snapshot receives credit for positive token reuse. Use insertion order to resolve remaining ties after each policy's primary rules.
+- Track vector capacity and measure the map allocator's per-node request. Stage a detached candidate so its complete charge is known before removing any entry. A successful generation releases its read access before eviction. Block reentrant generation and reset calls during callbacks. A candidate that cannot fit alone never displaces a resident snapshot.
+- Keep victim ranking in `PrefixStore::precedes`, separate from lookup and accounting. Scan both indexes once per required victim. This takes O(N) per eviction without another persistent ordering index. Measure `admission_ms` on larger workloads before adding more metadata. M5.4 can extend the usage record and ranking function.
+- See the [session contract](CONTRACT.md#m53-eviction-and-accounting) for hit semantics, memory exclusions and deterministic tie-break rules.

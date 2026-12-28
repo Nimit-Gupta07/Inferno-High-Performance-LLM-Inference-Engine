@@ -16,13 +16,22 @@ int integer(const Json& value, int minimum, int maximum) {
     return value.get<int>();
 }
 
-Json handle(const inferno::Weights& weights, inferno::PrefixSession& session,
+inferno::EvictionPolicy parse_policy(std::string_view name) {
+    if (name == "fifo") return inferno::EvictionPolicy::fifo;
+    if (name == "lru") return inferno::EvictionPolicy::lru;
+    if (name == "lfu") return inferno::EvictionPolicy::lfu;
+    throw std::invalid_argument("expected fifo, lru or lfu");
+}
+
+Json handle(const inferno::Weights& weights, inferno::PrefixSession& session, std::string_view policy,
             const Json& request, const inferno::Trace& trace) {
     if (!trace && request.is_object() && request.size() == 1 &&
         request.contains("clear_prefix") && request.at("clear_prefix") == true) {
         session.clear();
         return {{"prefix_entries", 0}, {"prefix_bytes", 0}};
     }
+    if (request.contains("prefix_policy") || request.contains("prefix_bytes"))
+        throw std::invalid_argument("set --prefix-policy and --prefix-bytes at process startup");
     if (request.contains("clear_prefix"))
         throw std::invalid_argument("clear_prefix requires a separate control request");
     if (!request.is_object() || !request.contains("input_ids") ||
@@ -60,6 +69,19 @@ Json handle(const inferno::Weights& weights, inferno::PrefixSession& session,
             {"prefill_ms", result.prefill_ms}, {"ttft_ms", result.ttft_ms},
             {"decode_ms", result.decode_ms}};
     if (cache == "prefix") {
+        const auto& stats = result.prefix_stats;
+        response["prefix_policy"] = policy;
+        response["evictions"] = result.evictions;
+        response["admission_ms"] = result.admission_ms;
+        response["prefix_stats"] = {
+            {"budget_bytes", stats.budget}, {"peak_bytes", stats.peak_bytes},
+            {"kv_bytes", stats.kv_bytes}, {"token_bytes", stats.token_bytes},
+            {"logit_bytes", stats.logit_bytes}, {"metadata_bytes", stats.metadata_bytes},
+            {"hits", stats.hits}, {"exact_hits", stats.exact_hits}, {"misses", stats.misses},
+            {"prompt_tokens", stats.prompt_tokens}, {"reused_tokens", stats.reused_tokens},
+            {"evictions", stats.evictions}, {"evicted_bytes", stats.evicted_bytes},
+            {"skipped", stats.skipped}
+        };
         response["prefix_entries"] = result.prefix_entries;
         response["prefix_bytes"] = result.prefix_bytes;
         response["snapshot_saved"] = result.snapshot_saved;
@@ -73,24 +95,35 @@ Json handle(const inferno::Weights& weights, inferno::PrefixSession& session,
 
 int main(int argc, char** argv) {
     const bool tracing = argc == 4 && std::string_view(argv[2]) == "--trace";
-    const bool custom_budget = argc == 4 && std::string_view(argv[2]) == "--prefix-bytes";
-    if (argc != 2 && !tracing && !custom_budget) {
-        std::cerr << "usage: inferno_generate WEIGHTS_DIR [--trace FILE | --prefix-bytes N]\n";
+    if (argc < 2 || argc % 2 != 0) {
+        std::cerr << "usage: inferno_generate WEIGHTS_DIR [--trace FILE | "
+                     "[--prefix-bytes N] [--prefix-policy fifo|lru|lfu]]\n";
         return 2;
     }
     try {
         std::size_t budget = inferno::PrefixSession::default_budget;
-        if (custom_budget) {
-            const std::string_view value(argv[3]);
-            const auto end = value.data() + value.size();
-            const auto parsed = std::from_chars(value.data(), end, budget);
-            if (parsed.ec != std::errc{} || parsed.ptr != end)
-                throw std::invalid_argument("expected nonnegative prefix byte budget");
+        std::string_view policy = "lru";
+        bool has_budget = false, has_policy = false;
+        for (int i = 2; !tracing && i < argc; i += 2) {
+            const std::string_view option(argv[i]), value(argv[i + 1]);
+            if (option == "--prefix-policy" && !has_policy) {
+                policy = value;
+                has_policy = true;
+            } else if (option == "--prefix-bytes" && !has_budget) {
+                has_budget = true;
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, budget);
+                if (parsed.ec != std::errc{} || parsed.ptr != end)
+                    throw std::invalid_argument("expected nonnegative prefix byte budget");
+            } else {
+                throw std::invalid_argument("unknown or duplicate option: " + std::string(option));
+            }
         }
+        const auto eviction = parse_policy(policy);
         const inferno::Weights weights(argv[1]);
         if (weights.profile() != "smollm2-135m-instruct")
             throw std::invalid_argument("expected SmolLM2 weights");
-        inferno::PrefixSession session(weights, budget);
+        inferno::PrefixSession session(weights, budget, eviction);
         inferno::Trace trace;
         std::ofstream output;
         if (tracing) {
@@ -106,7 +139,7 @@ int main(int argc, char** argv) {
         while (std::getline(std::cin, line)) {
             Json response;
             try {
-                response = handle(weights, session, Json::parse(line), trace);
+                response = handle(weights, session, policy, Json::parse(line), trace);
             } catch (const std::exception& e) {
                 response = {{"error", e.what()}};
             }

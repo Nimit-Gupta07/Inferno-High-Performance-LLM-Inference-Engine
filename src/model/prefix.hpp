@@ -1,11 +1,14 @@
 #pragma once
 
 #include "layer_kv.hpp"
+#include "inferno/decoder.hpp"
 
 #include <algorithm>
 #include <array>
 #include <iterator>
-#include <set>
+#include <map>
+#include <memory_resource>
+#include <optional>
 
 namespace inferno::detail {
 using Tokens = std::span<const int>;
@@ -36,6 +39,11 @@ public:
     Tokens ids() const { return ids_; }
     Input logits() const { return logits_; }
 
+    std::size_t allocated_bytes() const {
+        return ids_.capacity() * sizeof(int) +
+               (kv_.capacity() + logits_.capacity()) * sizeof(float);
+    }
+
     void restore(std::span<LayerKV> state, std::size_t count) const {
         if (state.size() != layers || count > ids_.size())
             throw std::invalid_argument("invalid restore dimensions");
@@ -55,8 +63,14 @@ public:
     }
 };
 
+struct Usage {
+    std::uint64_t inserted, last_use, hits;
+    std::size_t bytes;
+};
+
 struct Match {
     const Snapshot* snapshot = nullptr;
+    Usage* usage = nullptr;
     std::size_t count = 0;
 };
 
@@ -74,57 +88,50 @@ struct ByTokens {
     }
 };
 
-class PrefixStore {
-    std::array<std::set<Snapshot, ByTokens>, 2> index_;
-    const std::size_t budget_;
-    std::size_t bytes_ = 0;
+// Count the actual allocator request for a map node, including links, padding,
+// the snapshot object and eviction metadata, on each standard library.
+class NodeMemory final : public std::pmr::memory_resource {
+    std::size_t live_ = 0;
 
-    // Logical entry size. Index nodes and allocator overhead are separate.
-    static std::size_t charge(std::size_t tokens) {
-        return sizeof(Snapshot) + tokens * (bytes_per_position + sizeof(int))
-               + vocabulary * sizeof(float);
+    void* do_allocate(std::size_t n, std::size_t alignment) override {
+        auto* p = std::pmr::new_delete_resource()->allocate(n, alignment);
+        live_ += n;
+        return p;
+    }
+    void do_deallocate(void* p, std::size_t n, std::size_t alignment) override {
+        live_ -= n;
+        std::pmr::new_delete_resource()->deallocate(p, n, alignment);
+    }
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
     }
 public:
-    explicit PrefixStore(std::size_t budget) : budget_(budget) {}
+    std::size_t live() const { return live_; }
+};
 
-    Match find(Tokens prompt, bool simd) const {
-        const auto& index = index_[simd];
-        const auto next = index.lower_bound(prompt);
-        Match best;
-        auto consider = [&](const Snapshot& entry) {
-            const auto ids = entry.ids();
-            const auto end = std::mismatch(prompt.begin(), prompt.end(), ids.begin(), ids.end());
-            auto count = static_cast<std::size_t>(end.first - prompt.begin());
-            // A strict prefix of a saved prompt lacks logits at its endpoint.
-            // Re-evaluate its final token instead of using the longer prompt's logits.
-            if (count && count == prompt.size() && count < ids.size())
-                --count;
-            if (count > best.count)
-                best = {&entry, count};
-        };
-        if (next != index.end())
-            consider(*next);
-        if (next != index.begin() && best.count < prompt.size())
-            consider(*std::prev(next));
-        return best;
+class PrefixStore {
+    using Index = std::pmr::map<Snapshot, Usage, ByTokens>;
+    NodeMemory nodes_;
+    std::array<Index, 2> index_{Index(&nodes_), Index(&nodes_)};
+    EvictionPolicy policy_;
+    PrefixStats stats_;
+    std::uint64_t clock_ = 0;
+
+    bool precedes(const Usage& a, const Usage& b) const;
+    void evict_one();
+    void account(const Index::value_type& entry, bool add);
+public:
+    PrefixStore(std::size_t budget, EvictionPolicy policy) : policy_(policy) {
+        stats_.budget = budget;
     }
-
-    bool fits(std::size_t tokens) const { return charge(tokens) <= budget_ - bytes_; }
-
-    bool save(Snapshot&& snapshot, bool simd) {
-        const auto tokens = snapshot.ids().size();
-        if (!fits(tokens) || !index_[simd].insert(std::move(snapshot)).second)
-            return false;
-        bytes_ += charge(tokens);
-        return true;
+    Match find(Tokens prompt, bool simd);
+    bool can_capture(std::size_t tokens) const {
+        return tokens * (bytes_per_position + sizeof(int)) + vocabulary * sizeof(float)
+               <= stats_.budget;
     }
-
-    std::size_t bytes() const { return bytes_; }
-    std::size_t size() const { return index_[0].size() + index_[1].size(); }
-    void clear() {
-        for (auto& index : index_)
-            index.clear();
-        bytes_ = 0;
-    }
+    void finish(const Match& match, std::size_t prompt_size, bool simd,
+                std::optional<Snapshot>& pending, Generation& result);
+    PrefixStats stats() const { return stats_; }
+    void clear();
 };
 }
