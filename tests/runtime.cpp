@@ -1,5 +1,6 @@
 #include "inferno/weights.hpp"
 #include "../src/model/layer_kv.hpp"
+#include "../src/model/prefix.hpp"
 
 #include <cmath>
 #include <algorithm>
@@ -146,6 +147,31 @@ void cache_bounds() {
     check(layer.size() == 8192 && layer.values().back() == 4, "overflow changed KV");
 }
 
+void snapshot_bounds() {
+    using namespace inferno::detail;
+    std::vector<LayerKV> source, target;
+    for (std::size_t i = 0; i < layers; ++i) {
+        source.emplace_back(5);
+        source.back().extend(3);
+        target.emplace_back(2);
+        std::fill(source.back().keys().begin(), source.back().keys().end(), float(i + 1));
+        std::fill(source.back().values().begin(), source.back().values().end(), -float(i + 1));
+    }
+    std::vector<int> ids{11, 24, 31};
+    std::vector<float> logits(vocabulary, 7.f);
+    Snapshot snapshot(ids, source, logits);
+    ids[0] = 0;
+    logits[0] = 0.f;
+    source.clear();
+    check(snapshot.ids().front() == 11 && snapshot.logits().front() == 7.f, "snapshot ownership");
+    rejects<std::invalid_argument>([&] { snapshot.restore(target, 3); });
+    snapshot.restore(target, 2);
+    for (std::size_t i = 0; i < layers; ++i)
+        check(target[i].size() == 2 && target[i].keys().back() == float(i + 1) &&
+              target[i].values().back() == -float(i + 1), "snapshot layer layout");
+    rejects<std::invalid_argument>([&] { snapshot.restore(target, 1); });
+}
+
 void interchange(const char* directory) {
     const inferno::Weights weights(directory);
     if (weights.quantized()) {
@@ -181,6 +207,7 @@ int main(int argc, char** argv) {
             int8_matvec();
             simd_matvec();
             cache_bounds();
+            snapshot_bounds();
         } else
             interchange(argv[1]);
     } catch (const std::exception& error) {

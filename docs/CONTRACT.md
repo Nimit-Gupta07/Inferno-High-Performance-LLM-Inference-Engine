@@ -78,17 +78,17 @@ The `inferno_block` diagnostic takes a weight directory as its argument and read
 
 ## M2 request interface
 
-Run `inferno_generate WEIGHTS_DIR`. Python handles the tokenizer and applies special tokens once. The process loads weights once, reads one JSON object per line from stdin, and writes one object per line to stdout. Each request starts at position zero. Sampling is greedy. Set `cache` to `"kv"` to retain per-layer state through decode or `"off"` to recompute each prefix (default in C++ and JSON). The Python text wrapper explicitly selects `kv` by default. Empty prompts, IDs outside [0, 49152), nonpositive output limits and prompt plus output limits above 8192 return an `error` field. The process continues reading the next line.
+Run `inferno_generate WEIGHTS_DIR`. Python handles the tokenizer and applies special tokens once. The process loads weights once, reads one JSON object per line from stdin, and writes one object per line to stdout. Each request starts at position zero. Sampling is greedy. Set `cache` to `"kv"` for request-local state, `"prefix"` for [cross-request reuse](#m5-prefix-sessions), or `"off"` for full recomputation (default in C++ and JSON). The Python text wrapper explicitly selects `kv` by default. Empty prompts, IDs outside [0, 49152), nonpositive output limits and prompt plus output limits above 8192 return an `error` field. The process continues reading the next line.
 
 Example request: `{"input_ids":[11,24,31],"max_new_tokens":8,"sampling":"greedy","cache":"off"}`.
 
-The response contains `generated_ids` (including EOS 2 if selected), `stop_reason` (`eos` or `limit`), `prompt_tokens`, `reused_tokens` (zero) and three durations. From the start of [generate](../include/inferno/decoder.hpp), `prefill_ms` measures through the first vocabulary projection and `ttft_ms` through first token selection. `decode_ms` measures subsequent steps. Timings exclude loading, tokenization, JSON processing and printing. The CLI returns one complete response per request.
+The response contains `generated_ids` (including EOS 2 if selected), `stop_reason` (`eos` or `limit`), `prompt_tokens`, `reused_tokens` (zero outside prefix mode) and three durations. From the start of [generate](../include/inferno/decoder.hpp), `prefill_ms` measures through the first vocabulary projection and `ttft_ms` through first token selection. `decode_ms` measures subsequent steps. Timings exclude loading, tokenization, JSON processing and printing. The CLI returns one complete response per request.
 
 ### M3 cache fields
 
 Pass `CacheMode::kv` after the trace argument to `generate`. The first evaluation fills all 30 layers. Subsequent evaluations use the previous generated ID at the next absolute position. Every layer stores its own rotated keys and unrotated values. Nothing persists after a request, even on error.
 
-The JSON reply echoes `cache`. For P prompt tokens, G generated tokens and output limit L, `evaluated_tokens` is P + G - 1 with KV and G × P + G × (G - 1) / 2 without. The last generated ID is never fed back. `kv_tokens` counts live positions at completion, `kv_bytes` counts their FP32 payload at 46,080 bytes per position, and `kv_capacity_bytes` counts the reserved payload for P + L - 1 positions. All three are zero in off mode. These exclude scratch space, weights and allocator overhead. `reused_tokens` is reserved for cross-request prefix hits and stays zero in M3.
+The JSON reply echoes `cache`. For P prompt tokens, G generated tokens and output limit L, `evaluated_tokens` is P + G - 1 with KV and G × P + G × (G - 1) / 2 without. The last generated ID is never fed back. `kv_tokens` counts live positions at completion, `kv_bytes` counts their FP32 payload at 46,080 bytes per position, and `kv_capacity_bytes` counts the reserved payload for P + L - 1 positions. All three are zero in off mode. These exclude scratch space, weights and allocator overhead. Only prefix sessions report nonzero reuse.
 
 ### M4 threading
 
@@ -127,3 +127,24 @@ For v2, embedding lookup expands only requested rows. Each projection reconstruc
 The optional JSON boolean `simd` defaults to false. An explicit true requests AVX2 for attention projections, feed-forward projections and the tied output. The response includes `avx2_available` for this binary and host, plus `simd` for the effective mode. An unsupported request falls back to scalar. Non-boolean values are rejected. Thread count, precision and KV mode are independent.
 
 The C++ matvec, decoder_block and generate APIs accept a trailing SIMD boolean after threads. Scalar reductions retain their order. SIMD accumulates eight lanes in double precision before a horizontal sum and scalar tail. Different reduction order can change rounding. Activations and row reconstruction stay FP32.
+
+## M5 prefix sessions
+
+Run `inferno_generate WEIGHTS_DIR [--prefix-bytes N]` once per trusted stream. In C++ construct `PrefixSession session(weights)` and call `session.generate(ids, limit, threads, simd)` sequentially. Keep the same immutable weights alive throughout. Use one session per user, tokenizer/template revision and model. Start a fresh process or session when that context changes. The index separates effective scalar and AVX2 modes. Thread counts may vary because threads partition independent rows.
+
+Send each object on its own line. The final control request clears both indexes. Ordinary KV and off requests leave the indexes untouched.
+
+```jsonl
+{"input_ids":[11,24,31,40],"max_new_tokens":2,"cache":"prefix"}
+{"input_ids":[11,24,31,52],"max_new_tokens":2,"cache":"prefix"}
+{"input_ids":[11,24,31,40],"max_new_tokens":2,"cache":"prefix"}
+{"clear_prefix":true}
+```
+
+- The three requests reuse 0, 3 and 4 prompt tokens with sufficient space. Only completed prompt snapshots enter the index. Generated tokens are private to the active request. No data persists on disk.
+- An exact hit restores the saved first logit row. When a new prompt ends inside a longer snapshot, the runtime restores all but its final token and evaluates that token to get the right logits. The new endpoint can then be cached. Matching always starts at token zero.
+- `reused_tokens` counts actual restored positions. For prompt length P, reused count R and G generated tokens, `evaluated_tokens` equals P − R + G − 1. Live and reserved KV counters include restored positions. A full hit with one output evaluates zero new positions.
+- `lookup_ms` and `restore_ms` are included in prefill and TTFT. `snapshot_ms` measures capture after prefill and before first selection. TTFT includes capture. Index insertion after decode is outside these timers.
+- `prefix_entries` and `prefix_bytes` describe retained snapshots after this request. Each entry charges the snapshot object, token IDs, 46,080 KV bytes per token and 196,608 bytes of FP32 logits. Separate entries copy shared rows. Tree nodes, allocator overhead, active buffers and model weights are outside this logical budget.
+- The default is 128 MiB per session. Zero disables admission. Entries that do not fit are skipped without eviction. `snapshot_saved` indicates a new insertion. Exact repeats do not duplicate entries. Eviction policies are planned for M5.3.
+- Full-prompt `--trace` requires KV or off mode. The optional final C++ session callback receives the 49,152 logits at each generated step, including the first step on exact hits.
