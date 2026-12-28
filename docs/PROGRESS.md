@@ -131,3 +131,10 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 --output-on-failure` passed 8/8. FP32 and INT8 matched ordinary KV logits at every step in the C++ prefix tests. Rebuilt and ran `build-m4/inferno_tests.exe` with additional snapshot ownership and restore checks. `ctest --test-dir build-m4-portable --output-on-failure` passed 3/3 without AVX2 or OpenMP.
 - Ran the README France/Italy/France example with `--offline --simd --threads 4`. It reused 0, 3 and 5 of 5 prompt tokens. Two identical INT8 requests with `--prefix-bytes 0` each reused zero positions and retained zero bytes.
 - Local only. M5.3 should extend the logical cap with full metadata accounting, eviction policies and forced-eviction tests. No policy performance claims yet.
+
+### 2026-12-28 | M5.3 | Systems | VERIFIED LOCALLY
+
+- Branch `systems/m5-eviction` from local M5.2 641cb92. Added FIFO, LRU (default) and LFU, measured node charges, a cross-mode budget, request and session counters, and policy selection in C++ and both CLIs. See D-M5.3.
+- Windows x64 Clang Release. `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 --output-on-failure` passed 9/9, including FP32 and INT8 step-logit comparisons after forced eviction. `cmake --build build-m4-portable --parallel 2` and `ctest --test-dir build-m4-portable --output-on-failure` passed 4/4 without AVX2 or OpenMP.
+- The [six-request trace](CONTRACT.md#m53-eviction-and-accounting) with INT8 and 500,000 bytes peaked at 485,656 retained bytes. FIFO, LRU and LFU gave 3, 2 and 1 hits respectively with identical outputs. The README text example with `--offline --simd --threads 4` reused 0, 3 and 3 tokens and evicted twice.
+- Local only. Admission scans all entries per victim. The budget excludes temporary work buffers. Next define and freeze M5.4 scoring, aging and ties before M5.5 workload comparisons.

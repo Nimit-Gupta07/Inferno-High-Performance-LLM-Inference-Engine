@@ -13,7 +13,7 @@ void check(bool valid, const char* message) {
         throw std::runtime_error(message);
 }
 
-void compare(const Weights& weights, PrefixSession& session, const IDs& prompt,
+Generation compare(const Weights& weights, PrefixSession& session, const IDs& prompt,
              std::size_t reused, int limit = 3, bool simd = true) {
     const int threads = std::min(4, max_threads());
     std::vector<float> expected, actual;
@@ -34,6 +34,10 @@ void compare(const Weights& weights, PrefixSession& session, const IDs& prompt,
     check(result.evaluated_tokens + reused == control.evaluated_tokens, "compute count");
     check(result.kv_bytes == control.kv_bytes && result.kv_capacity_bytes == control.kv_capacity_bytes,
           "active KV accounting");
+    check(result.prefix_bytes == result.prefix_stats.bytes() &&
+          result.prefix_bytes <= result.prefix_stats.peak_bytes &&
+          result.prefix_stats.peak_bytes <= result.prefix_stats.budget, "prefix cap");
+    return result;
 }
 
 void verify(const Weights& weights) {
@@ -79,13 +83,37 @@ void verify(const Weights& weights) {
     const auto cold = probe.generate(a, 1);
     check(cold.snapshot_saved && cold.prefix_entries == 1 && cold.prefix_bytes > cold.kv_bytes,
           "cold snapshot missing");
-    PrefixSession limited(weights, cold.prefix_bytes);
-    const auto admitted = limited.generate(a, 1);
-    const auto skipped = limited.generate(fresh, 1);
-    const auto repeat = limited.generate(a, 1);
-    check(admitted.snapshot_saved && !skipped.snapshot_saved && !repeat.snapshot_saved &&
-          repeat.prefix_entries == 1 && repeat.prefix_bytes == cold.prefix_bytes &&
-          repeat.reused_tokens == a.size(), "budget or duplicate handling");
+    const auto one = cold.prefix_bytes;
+    for (auto policy : {EvictionPolicy::fifo, EvictionPolicy::lru, EvictionPolicy::lfu}) {
+        PrefixSession limited(weights, one, policy);
+        const auto admitted = compare(weights, limited, a, 0, 1);
+        const auto duplicate = compare(weights, limited, a, 3, 1);
+        check(admitted.snapshot_saved && !duplicate.snapshot_saved &&
+              duplicate.prefix_entries == 1 && duplicate.prefix_bytes == one, "exact byte cap");
+        // A larger extension reuses the original and must leave it intact.
+        const auto oversized = compare(weights, limited, {0, 49151, 49151, 4}, 3, 1);
+        check(!oversized.snapshot_saved && !oversized.evictions &&
+              oversized.prefix_stats.skipped == 1, "oversized request displaced data");
+        // This snapshot replaces its source after the last decode step.
+        const auto partial = compare(weights, limited, {0, 49151, 7}, 2, 2);
+        check(partial.snapshot_saved && partial.evictions == 1 &&
+              partial.prefix_stats.evicted_bytes == one, "partial eviction");
+        compare(weights, limited, {0, 49151, 7}, 3, 2);
+        compare(weights, limited, a, 2, 2);
+        const auto totals = limited.stats();
+        check(totals.hits == 5 && totals.exact_hits == 2 && totals.misses == 1 &&
+              totals.evictions == 2 && totals.reused_tokens == 13 && totals.prompt_tokens == 19,
+              "session counters");
+    }
+    PrefixSession guarded(weights, one);
+    guarded.generate(a, 1);
+    try {
+        guarded.generate(a, 1, 1, false, [&](Input) { guarded.clear(); });
+        check(false, "cleared active snapshot");
+    } catch (const std::logic_error&) {}
+    check(guarded.stats().hits == 0 && guarded.stats().misses == 1, "failed request counted");
+    check(guarded.generate(a, 1).reused_tokens == 3, "failed callback lost snapshot");
+
     PrefixSession disabled(weights, 0);
     compare(weights, disabled, a, 0, 1);
     compare(weights, disabled, a, 0, 1);

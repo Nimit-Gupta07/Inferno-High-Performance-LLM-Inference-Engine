@@ -47,7 +47,17 @@ python tools/generate.py build-m4/inferno_generate "The capital of France is" --
 
 With the pinned tokenizer each prompt has five tokens. The first request saves a snapshot. The second restores the three shared tokens and processes two new tokens. The third restores all five tokens from the first request. Look for `reused_tokens` of 0, 3 and 5. Generation still evaluates one feedback token per request for the second output ID.
 
-The default snapshot budget is 128 MiB. Use `--prefix-bytes 0` to disable retention. When full, the engine skips new insertions until reset. See the [session contract](docs/CONTRACT.md#m5-prefix-sessions) for JSON Lines requests, accounting and reset. Never share the same process across unrelated users.
+The default snapshot budget is 128 MiB with LRU eviction. Select `--prefix-policy fifo`, `lru` or `lfu` and set the byte limit with `--prefix-bytes`. Zero disables retention. Oversized snapshots never displace existing entries. See the [session contract](docs/CONTRACT.md#m5-prefix-sessions) for JSON Lines requests, accounting and reset. Never share the same process across unrelated users.
+
+### Force a prefix eviction
+
+The following budget fits one five-token snapshot. The first two prompts share three tokens. Saving the second evicts the first, so the third request can reuse three tokens instead of five. Inspect `evictions` for this request and `prefix_stats` for the running totals.
+
+```sh
+python tools/generate.py build-m4/inferno_generate "The capital of France is" --next-prompt "The capital of Italy is" --next-prompt "The capital of France is" --plain --max-new-tokens 2 --cache prefix --prefix-bytes 500000 --prefix-policy lru --stats
+```
+
+See the [policy rules and example trace](docs/CONTRACT.md#m53-eviction-and-accounting) to compare FIFO, LRU and LFU with two slots.
 
 ### Check the request-local KV cache
 
