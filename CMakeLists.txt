@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(inferno LANGUAGES CXX)
 
 add_library(inferno STATIC src/runtime/weights.cpp src/kernels/scalar.cpp
-    src/model/block.cpp src/model/decoder.cpp src/model/prefix.cpp)
+    src/model/block.cpp src/model/decoder.cpp src/model/prefix.cpp src/model/prefix_score.cpp)
 target_compile_features(inferno PUBLIC cxx_std_20)
 target_include_directories(inferno PUBLIC include)
 option(INFERNO_AVX2 "Build runtime-selectable AVX2 projections on x86" ON)
@@ -70,6 +70,9 @@ if(BUILD_TESTING)
     add_executable(inferno_eviction_tests tests/eviction.cpp)
     target_link_libraries(inferno_eviction_tests PRIVATE inferno)
     add_test(NAME eviction COMMAND inferno_eviction_tests)
+    add_executable(inferno_score_tests tests/prefix_score.cpp)
+    target_link_libraries(inferno_score_tests PRIVATE inferno)
+    add_test(NAME prefix_score COMMAND inferno_score_tests)
     add_test(NAME interchange COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/interchange.py"
         $<TARGET_FILE:inferno_tests> $<TARGET_FILE:inferno_inspect>)

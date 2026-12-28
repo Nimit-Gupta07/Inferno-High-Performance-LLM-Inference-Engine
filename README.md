@@ -59,6 +59,10 @@ python tools/generate.py build-m4/inferno_generate "The capital of France is" --
 
 See the [policy rules and example trace](docs/CONTRACT.md#m53-eviction-and-accounting) to compare FIFO, LRU and LFU with two slots.
 
+### Experimental prefix scoring
+
+The [M5.4.1 model](docs/PREFIX_SCORING.md) estimates how much work would be lost if a snapshot were evicted, using the best remaining prefix, recent demand and retained bytes. The scorer runs in isolation. Live eviction still uses FIFO, LRU or LFU.
+
 ### Check the request-local KV cache
 
 The text wrapper defaults to `--cache kv`. Add `--stats` to see timings and KV memory, or `--cache off` for full recomputation. Direct JSON requests default to off for compatibility. Each request starts empty.

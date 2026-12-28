@@ -138,3 +138,10 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - Windows x64 Clang Release. `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 --output-on-failure` passed 9/9, including FP32 and INT8 step-logit comparisons after forced eviction. `cmake --build build-m4-portable --parallel 2` and `ctest --test-dir build-m4-portable --output-on-failure` passed 4/4 without AVX2 or OpenMP.
 - The [six-request trace](CONTRACT.md#m53-eviction-and-accounting) with INT8 and 500,000 bytes peaked at 485,656 retained bytes. FIFO, LRU and LFU gave 3, 2 and 1 hits respectively with identical outputs. The README text example with `--offline --simd --threads 4` reused 0, 3 and 3 tokens and evicted twice.
 - Local only. Admission scans all entries per victim. The budget excludes temporary work buffers. Next define and freeze M5.4 scoring, aging and ties before M5.5 workload comparisons.
+
+### 2026-12-28 | M5.4.1 | Systems | VERIFIED LOCALLY
+
+- Branch `systems/m5-overlap-scoring` from M5.3 b8810e1. Added [isolated retention scores](PREFIX_SCORING.md), a calibration helper, lazy demand decay and a shared endpoint-aware overlap calculation. No live policy or cache metadata changes.
+- Windows Clang Release. `cmake --build build-m4 --parallel 3` and `ctest --test-dir build-m4 --output-on-failure` passed 10/10 including both model precisions. `cmake --build build-m4-portable --parallel 2` and `ctest --test-dir build-m4-portable --output-on-failure` passed 5/5 without AVX2 or OpenMP.
+- `build-m4/inferno_score_tests.exe` matched exhaustive lookup on 114,688 candidates. Replayed the cost formula against archived M4 medians. Signed error on five-token prefill ranged from -9.68% to +14.29% across eight configurations calibrated at 37 tokens. No live eviction performance inference.
+- Local only. M5.4.2 should attach demand to the selected policy, charge its storage, use configuration-specific past samples, advance a single request clock and rescore after every eviction. Validate partial-hit bias, long contexts and ranking overhead.

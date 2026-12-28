@@ -8,12 +8,7 @@ Match PrefixStore::find(Tokens prompt, bool simd) {
     const auto next = index.lower_bound(prompt);
     Match best;
     auto consider = [&](Index::value_type& entry) {
-        const auto ids = entry.first.ids();
-        const auto end = std::mismatch(prompt.begin(), prompt.end(), ids.begin(), ids.end());
-        auto count = static_cast<std::size_t>(end.first - prompt.begin());
-        // A shorter prompt needs its own last logit row.
-        if (count && count == prompt.size() && count < ids.size())
-            --count;
+        const auto count = reusable_tokens(prompt, entry.first.ids());
         if (count > best.count)
             best = {&entry.first, &entry.second, count};
     };

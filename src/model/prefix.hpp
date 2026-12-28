@@ -14,6 +14,16 @@ namespace inferno::detail {
 using Tokens = std::span<const int>;
 constexpr std::size_t vocabulary = 49152;
 
+// Return the positions the decoder can actually skip, including the endpoint
+// only when the stored logits also belong to this prompt.
+inline std::size_t reusable_tokens(Tokens prompt, Tokens stored) {
+    const auto end = std::mismatch(prompt.begin(), prompt.end(), stored.begin(), stored.end());
+    const auto count = static_cast<std::size_t>(end.first - prompt.begin());
+    if (count && count == prompt.size() && count < stored.size())
+        return count - 1;
+    return count;
+}
+
 // Owned, read-only prompt data. Each layer occupies [keys, values] without
 // unused decode capacity. Slicing at any position is valid by causality.
 class Snapshot {
