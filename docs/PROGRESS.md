@@ -93,3 +93,10 @@ Use one of PLANNED, ACTIVE, BLOCKED, IN REVIEW, MERGED or VERIFIED. For VERIFIED
 - A separate `-DINFERNO_OPENMP=OFF` build passed 2/2 default tests. In the same CLI process a rejected two-thread request was followed by a successful single-thread generation. The text wrapper also ran offline with eight threads.
 - Both sweeps passed exact greedy ID and stop checks for all 44 measured requests. Chat median model time was 19.70 s uncached, 2.79 s cached at one thread and 0.94 s cached at eight threads on this CPU. Results are specific to two short prompts.
 - Remaining M4 work: evaluate SIMD and INT8 independently. Coordinate INT8 with the model track. M5 can build on request-local state, with separate accounting for any shared snapshots.
+
+### 2026-12-28 | M4.1 | Model | VERIFIED LOCALLY
+
+- Branch `model/m4-int8-storage` based on local snapshot f4bec70 of upstream e3c500f. Direct Git fetch failed, GitHub connector confirmed main. See D-M4.1.
+- `python tools/quantize.py artifacts/smollm2-fp32 artifacts/smollm2-int8` converted 211 matrices. Payload fell from 538,060,032 to 135,439,104 bytes (74.83% smaller), including 818,688 scale bytes. Matrix MAE 0.00136091, RMSE 0.00164405, maximum absolute error 0.03637695. Independent readback found all errors within half a scale step plus rounding and 61 identical FP32 vectors.
+- Windows Clang Release, `cmake --build build-m4 --parallel 3`, `build-m4/inferno_inspect.exe artifacts/smollm2-int8` loaded 272 tensors. `ctest --test-dir build-m4 --output-on-failure` passed 4/4 including quantization corruption cases and real FP32 cache parity.
+- Local only. M4.2 must add INT8 inference and compare model outputs, runtime memory and timing. Storage measurements alone establish no throughput or quality claim.

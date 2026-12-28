@@ -1,6 +1,8 @@
 #include "inferno/weights.hpp"
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -52,23 +54,40 @@ Weights::Weights(const std::filesystem::path& directory) {
     std::string line, magic, rev, dtype;
     std::getline(file, line);
     parse(line, magic, profile_, rev, dtype);
-    if (magic != "INFERNO1" || dtype != "f32le")
+    const bool mixed = magic == "INFERNO2" && dtype == "i8row-f32le";
+    if (!mixed && (magic != "INFERNO1" || dtype != "f32le"))
         throw std::runtime_error("unsupported format");
     auto required = schema(profile_, rev);
-    std::size_t total = 0;
+    std::size_t total = 0, floats = 0, codes = 0;
+    std::vector<const Entry*> order;
     while (std::getline(file, line)) {
         std::string name;
         std::size_t rows, cols, offset, length;
-        parse(line, name, rows, cols, offset, length);
+        std::string kind;
+        std::size_t scale_offset = 0, scale_bytes = 0;
+        if (mixed)
+            parse(line, name, rows, cols, offset, length, kind, scale_offset, scale_bytes);
+        else
+            parse(line, name, rows, cols, offset, length);
         const auto it = required.find(name);
         if (it == required.end())
             throw std::runtime_error("unknown or duplicate tensor: " + name);
         if (it->second != std::pair{rows, cols})
             throw std::runtime_error("invalid shape: " + name);
-        if (offset != total || length != rows * cols * sizeof(float))
+        const bool quant = mixed && cols > 1;
+        if (mixed && kind != (quant ? "i8" : "f32le"))
+            throw std::runtime_error("invalid tensor type: " + name);
+        if (offset != total || length != rows * cols * (quant ? 1 : sizeof(float)))
             throw std::runtime_error("invalid byte range: " + name);
-        entries_.emplace(name, Entry{rows, cols, total / sizeof(float)});
-        total += length;
+        if (scale_offset != (quant ? offset + length : 0) ||
+            scale_bytes != (quant ? rows * sizeof(float) : 0))
+            throw std::runtime_error("invalid scale range: " + name);
+        auto entry = entries_.emplace(name, Entry{rows, cols, quant ? codes : floats,
+                                                  floats, quant});
+        order.push_back(&entry.first->second);
+        if (quant) codes += rows * cols;
+        floats += quant ? rows : rows * cols;
+        total += length + scale_bytes;
         required.erase(it);
     }
     if (!file.eof() || !required.empty())
@@ -78,16 +97,50 @@ Weights::Weights(const std::filesystem::path& directory) {
     if (std::filesystem::file_size(path) != total)
         throw std::runtime_error("payload size mismatch");
     std::ifstream payload(path, std::ios::binary);
-    values_.resize(total / sizeof(float));
-    if (!payload.read(reinterpret_cast<char*>(values_.data()), total))
-        throw std::runtime_error("payload read failed");
+    values_.resize(floats);
+    codes_.resize(codes);
+    auto read = [&](auto* dest, std::size_t count) {
+        if (!payload.read(reinterpret_cast<char*>(dest), count * sizeof(*dest)))
+            throw std::runtime_error("payload read failed");
+    };
+    // Manifest order can differ from the map's lexical order.
+    for (const auto* e : order) {
+        const auto count = e->rows * e->cols;
+        if (!e->quantized) {
+            read(values_.data() + e->start, count);
+            continue;
+        }
+        auto* q = codes_.data() + e->start;
+        auto* scales = values_.data() + e->scale_start;
+        read(q, count);
+        read(scales, e->rows);
+        if (std::find(q, q + count, -128) != q + count)
+            throw std::runtime_error("invalid symmetric INT8 code");
+        for (std::size_t i = 0; i < e->rows; ++i)
+            if (!std::isfinite(scales[i]) || scales[i] <= 0)
+                throw std::runtime_error("invalid row scale");
+    }
 }
 
-Tensor Weights::at(std::string_view name) const {
+const Weights::Entry& Weights::lookup(std::string_view name) const {
     const auto it = entries_.find(name);
     if (it == entries_.end())
         throw std::out_of_range("missing tensor: " + std::string(name));
-    const auto& e = it->second;
+    return it->second;
+}
+
+Tensor Weights::at(std::string_view name) const {
+    const auto& e = lookup(name);
+    if (e.quantized)
+        throw std::runtime_error("INT8 tensor requires quantized_at(): " + std::string(name));
     return {e.rows, e.cols, Input(values_).subspan(e.start, e.rows * e.cols)};
+}
+
+QuantizedTensor Weights::quantized_at(std::string_view name) const {
+    const auto& e = lookup(name);
+    if (!e.quantized)
+        throw std::runtime_error("expected INT8 tensor: " + std::string(name));
+    return {e.rows, e.cols, std::span(codes_).subspan(e.start, e.rows * e.cols),
+            Input(values_).subspan(e.scale_start, e.rows)};
 }
 }

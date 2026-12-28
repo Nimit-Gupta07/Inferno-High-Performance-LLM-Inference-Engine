@@ -66,3 +66,8 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - A local timing probe on M3 attributed about 834 of 839 ms to 2,528 matvec calls on the cached five-token plain prompt with eight generated IDs. That observation motivated parallelizing matrix rows before changing arithmetic.
 - Use optional OpenMP static row scheduling. Each worker owns its output rows. Retain FP32 storage and double accumulation within each row. The small-matrix cutoff is a conservative heuristic. Threading is independent of caching.
 - Keep one thread by default because thread availability, scheduling costs and bandwidth differ across CPUs. Expose an explicit request setting and reject unsupported counts. See the [measurement protocol](../bench/README.md). SIMD and weight quantization remain open.
+
+## D-M4.1 - Row-scaled INT8 storage - 2026-12-28
+
+- Convert locally from the validated v1 export in chunks of up to 1,024 rows. Quantize all 210 attention and MLP matrices plus the tied vocabulary matrix once. Preserve all 61 normalization vectors in FP32. Activations and KV storage stay unchanged.
+- Use a separate [v2 layout](CONTRACT.md#int8-storage-v2) and typed accessors. Keep codes compressed in memory and copy scales into aligned float storage even when a payload offset is unaligned. Leave FP32 kernels intact. M4.2 must handle both embedding lookup and tied output projection before enabling generation.

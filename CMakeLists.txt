@@ -52,6 +52,15 @@ if(BUILD_TESTING)
     add_test(NAME interchange COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/interchange.py"
         $<TARGET_FILE:inferno_tests> $<TARGET_FILE:inferno_inspect>)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import numpy"
+                    RESULT_VARIABLE numpy_status ERROR_QUIET)
+    if(numpy_status EQUAL 0)
+        add_test(NAME quantization COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/quantization.py"
+            $<TARGET_FILE:inferno_tests> $<TARGET_FILE:inferno_inspect>)
+    else()
+        message(STATUS "NumPy unavailable, skipping INT8 export test")
+    endif()
     set(INFERNO_TEST_WEIGHTS "" CACHE PATH "Optional FP32 weights for decoder parity tests")
     if(INFERNO_TEST_WEIGHTS AND INFERNO_BUILD_CLI)
         add_test(NAME cache_parity COMMAND Python3::Interpreter

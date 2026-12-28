@@ -83,6 +83,17 @@ The first command downloads the configuration and Safetensors checkpoint from th
 
 The inspector should report `smollm2-135m-instruct tensors=272 bytes=538060032`. This confirms the weight layout can be loaded.
 
+### Convert the FP32 export to INT8 (M4.1)
+
+Use NumPy and a new destination directory. The converter runs offline and leaves the original export intact.
+
+```sh
+python tools/quantize.py artifacts/smollm2-fp32 artifacts/smollm2-int8
+build-m4/inferno_inspect artifacts/smollm2-int8
+```
+
+The converter reports payload sizes and reconstruction error over matrix elements. The pinned export shrank from 538,060,032 to 135,439,104 bytes including row scales. The [v2 format](docs/CONTRACT.md#int8-storage-v2) supports loading and inspection. Continue using FP32 for generation until M4.2 implements INT8 inference.
+
 ## Generate the Python reference
 
 Use a separate Python environment for the reference dependencies. From the repository root with that environment activated, run

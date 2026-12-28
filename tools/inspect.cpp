@@ -10,7 +10,8 @@ int main(int argc, char** argv) {
     try {
         const inferno::Weights weights(argv[1]);
         std::cout << weights.profile() << " tensors=" << weights.size()
-                  << " bytes=" << weights.bytes() << '\n';
+                  << " bytes=" << weights.bytes()
+                  << (weights.quantized() ? " format=i8row-f32le" : "") << '\n';
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

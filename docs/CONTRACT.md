@@ -101,3 +101,17 @@ Pass the count as the last parameter of `generate`, `decoder_block` or `matvec`.
 With `--trace NEW_FILE`, the process handles one request and writes contiguous little-endian FP32 values. The first 30 arrays each have shape [prompt length, 576] in layer order. The next array has the same shape after final RMSNorm. Each generated token then contributes one row of 49,152 logits. Trace I/O affects timings.
 
 Running `tools/reference.py --all-layers` also saves `plain_blocks.npy` and `chat_blocks.npy` in the reference directory. Each contains all 30 raw prompt block outputs, including the last pre-normalization state captured at the input to the final norm. The comparison uses a temporary C++ trace, checks logits only through the last shared prefix on divergence, and always requires matching generated IDs and stop reasons.
+
+## INT8 storage v2
+
+The tab-separated header contains `INFERNO2`, profile, revision and `i8row-f32le`. Keep the v1 schema and tied embedding. Each tensor line contains eight tab-separated fields in this order.
+
+```text
+name  rows  cols  data_offset  data_bytes  dtype  scale_offset  scale_bytes
+```
+
+Offsets are absolute bytes in `weights.bin`. Entries follow manifest order without padding. Matrices use contiguous row-major signed `i8` codes in [-127, 127] followed immediately by one positive finite little-endian FP32 scale per row. Vectors use `f32le` with both scale fields zero. The loader validates exact shapes, data and scale ranges, codes and total file size.
+
+For each row use scale = max(abs(row)) / 127, or 1 for an all-zero row. Round weight / scale to nearest with ties to even, clamp to [-127, 127] and reconstruct as code times scale. Reject nonfinite source weights and unrepresentable scales. Error statistics cover matrix elements only.
+
+`Weights::quantized()` identifies the mixed format. `quantized_at(name)` returns borrowed codes and scales. `at(name)` accepts only FP32 tensors. Both views require the owner to stay alive. `bytes()` counts tensor payload including scales and excludes metadata and allocator overhead.
