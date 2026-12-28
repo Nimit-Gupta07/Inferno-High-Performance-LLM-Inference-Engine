@@ -19,13 +19,13 @@ double elapsed_ms(Clock::time_point start, Clock::time_point end) {
 
 std::vector<float> evaluate(const Weights& weights, std::span<const int> ids,
                             const Trace& prompt_states, std::span<detail::LayerKV> cache,
-                            int threads) {
+                            int threads, bool simd) {
     auto hidden = embed_tokens(weights, ids);
     for (std::size_t layer = 0; layer < detail::layers; ++layer) {
         if (cache.empty())
-            decoder_block(weights, layer, hidden, threads);
+            decoder_block(weights, layer, hidden, threads, simd);
         else
-            detail::append_block(weights, layer, hidden, cache[layer], threads);
+            detail::append_block(weights, layer, hidden, cache[layer], threads, simd);
         if (prompt_states)
             prompt_states(hidden);
     }
@@ -41,18 +41,18 @@ std::vector<float> evaluate(const Weights& weights, std::span<const int> ids,
     if (prompt_states)
         prompt_states(hidden);
     std::vector<float> logits(table.rows());
-    matvec(table, Input(hidden).last(table.cols()), logits, threads);
+    matvec(table, Input(hidden).last(table.cols()), logits, threads, simd);
     return logits;
 }
 }
 
 std::vector<float> forward(const Weights& weights, std::span<const int> ids,
                            const Trace& prompt_states) {
-    return evaluate(weights, ids, prompt_states, {}, 1);
+    return evaluate(weights, ids, prompt_states, {}, 1, false);
 }
 
 Generation generate(const Weights& weights, std::span<const int> prompt,
-                    int max_new_tokens, const Trace& trace, CacheMode cache, int threads) {
+                    int max_new_tokens, const Trace& trace, CacheMode cache, int threads, bool simd) {
     const auto start = Clock::now();
     if (prompt.empty() || max_new_tokens <= 0 || prompt.size() > detail::max_positions ||
         static_cast<std::size_t>(max_new_tokens) > detail::max_positions - prompt.size())
@@ -75,7 +75,7 @@ Generation generate(const Weights& weights, std::span<const int> prompt,
         std::span<const int> input(prefix);
         if (!layers.empty() && step > 0)
             input = input.last(1);
-        const auto logits = evaluate(weights, input, step == 0 ? trace : Trace{}, layers, threads);
+        const auto logits = evaluate(weights, input, step == 0 ? trace : Trace{}, layers, threads, simd);
         result.evaluated_tokens += input.size();
         if (step == 0)
             result.prefill_ms = elapsed_ms(start, Clock::now());

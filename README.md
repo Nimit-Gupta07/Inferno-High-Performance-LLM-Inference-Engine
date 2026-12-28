@@ -59,6 +59,17 @@ python bench/decode.py build/inferno_generate --cache kv --threads 1 2 4 --runs 
 
 The JSON reply reports the requested `threads` and supported `max_threads`. A build without OpenMP accepts one thread only. Use `-DINFERNO_OPENMP=OFF` for that build. To reproduce the local comparisons see the [CPU benchmark notes](bench/README.md).
 
+### Enable SIMD projections
+
+Pass `--simd` to request AVX2 projections with either weight directory. The scalar path remains the default. Combine with `--threads` independently. Inspect `simd` in the stats to confirm that AVX2 ran. Unsupported builds and CPUs automatically use scalar projections.
+
+```sh
+python tools/generate.py build-m4/inferno_generate "What is the capital of France?" --weights artifacts/smollm2-int8 --simd --threads 4 --stats
+python tools/compare_decoder.py build-m4/inferno_generate --cache kv --simd --threads 4
+```
+
+Configure with `-DINFERNO_AVX2=OFF` to exclude the specialized kernels. The PyTorch comparison above uses FP32. The optional real-model tests also compare SIMD to scalar results at the same precision.
+
 ### Compare generation with PyTorch
 
 The commands below recreate both public prompt fixtures and compare all prompt positions after 30 blocks, final normalization, the 49,152 scores at each generation step, token IDs and stop reasons.

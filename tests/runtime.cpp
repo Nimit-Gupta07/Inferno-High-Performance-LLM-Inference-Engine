@@ -97,6 +97,37 @@ void int8_matvec() {
     rejects<std::invalid_argument>([&] { matvec_int8(codes, scales, x, actual, 0); });
 }
 
+void simd_matvec() {
+    using namespace inferno;
+    // Include every tail length, small rows, unaligned starts and parallel work.
+    for (std::size_t cols : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 576, 577, 1536}) {
+        const std::size_t rows = cols < 16 ? 5 : 193;
+        std::vector<float> weights(rows * cols), scales(rows), x(cols), expected(rows), actual(rows);
+        std::vector<std::int8_t> codes(rows * cols);
+        for (std::size_t i = 0; i < weights.size(); ++i) {
+            weights[i] = (static_cast<int>(i % 113) - 56) / 53.f;
+            codes[i] = static_cast<int>(i % 255) - 127;
+        }
+        for (std::size_t i = 0; i < rows; ++i)
+            scales[i] = (i + 1) / 127.f;
+        for (std::size_t i = 0; i < cols; ++i)
+            x[i] = (static_cast<int>(i % 17) - 8) / 9.f;
+        for (int threads : {1, std::min(max_threads(), 4)}) {
+            matvec(weights, x, expected);
+            matvec(weights, x, actual, threads, true);
+            for (std::size_t i = 0; i < rows; ++i)
+                near(actual[i], expected[i]);
+            matvec_int8(codes, scales, x, expected);
+            matvec_int8(codes, scales, x, actual, threads, true);
+            for (std::size_t i = 0; i < rows; ++i)
+                near(actual[i], expected[i]);
+        }
+        rejects<std::invalid_argument>([&] { matvec(weights, {}, actual, 1, true); });
+        rejects<std::invalid_argument>([&] { matvec_int8(codes, {}, x, actual, 1, true); });
+    }
+    std::cout << "SIMD request uses " << (avx2_available() ? "AVX2" : "scalar fallback") << '\n';
+}
+
 void cache_bounds() {
     using inferno::detail::LayerKV;
     rejects<std::invalid_argument>([] { LayerKV zero(0); });
@@ -148,6 +179,7 @@ int main(int argc, char** argv) {
             scalar();
             threaded_matvec();
             int8_matvec();
+            simd_matvec();
             cache_bounds();
         } else
             interchange(argv[1]);

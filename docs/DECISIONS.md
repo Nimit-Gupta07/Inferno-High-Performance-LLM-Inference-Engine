@@ -77,3 +77,9 @@ Start with immutable prefix snapshots and deterministic LRU. Copying is easier t
 - Select matrix precision from the model manifest once per loaded model. Reconstruct individual FP32 weights in the projection loop. Reuse the established double reduction order for comparison with an explicitly expanded model. This updates the original M4 proposal for FP32 accumulation. Moving the scale outside the dot product would change rounding.
 - Keep the existing FP32 request interface, including KV mode and independent thread count. Only the test oracle expands a whole model to disk.
 - Test arithmetic against reconstructed weights first. Measure loss against original FP32 separately, feeding FP32 histories after any greedy disagreement. Keep unforced continuations and stop reasons for both formats. Exclude diagnostics from latency samples.
+
+## D-M4.3 - Optional AVX2 projections - 2026-12-28
+
+- Compile only the specialized translation unit for AVX2. Check host support from baseline code before dispatching. Leave the scalar path enabled by default and expose the effective choice to callers.
+- Keep the M4.2 row reconstruction and double accumulation. Split each eight-element group across two double vectors. Handle incomplete rows without padding or overreads. Keep attention scores and RMSNorm on their existing path.
+- Compare SIMD with scalar at the same precision. Require identical greedy IDs and stops on the fixtures, and use the existing absolute and relative tolerances of 1e-4 on traced values.
