@@ -1,5 +1,8 @@
 # Inferno
 
+> **Experimental branch - M5.4 overlap-aware prefix eviction**
+> This experiment compares an opt-in eviction policy with FIFO, LRU and LFU. The [initial results](docs/PREFIX_SCORING.md#two-controlled-traces) show both a gain and a loss. LRU remains the default pending broader benchmarks.
+
 A CPU inference engine for running SmolLM2-135M-Instruct locally. The goal is to generate text with a C++ transformer implementation, then measure how much work can be saved when different requests start with the same tokens.
 
 **The experiment.** Imagine ten questions about the same document. A regular KV cache avoids recomputing earlier tokens while answering one question. Can a fixed memory budget keep enough of the document's attention keys and values between requests to reduce time to first token? Which prefixes should we evict when the cache fills up?
