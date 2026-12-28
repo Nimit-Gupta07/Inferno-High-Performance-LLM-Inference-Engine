@@ -85,7 +85,7 @@ Example: after processing `[11, 24, 31, 40]`, retain a snapshot for `[11, 24, 31
 1. Find the longest valid stored prefix. Restore it without mutating shared data. Process the suffix with correct positions.
 2. Charge retained K/V, token IDs, metadata and any saved logits to the prefix budget. Count shared storage once. Report active request buffers and total process memory separately.
 3. Before insertion, evict eligible entries until the new one fits. Skip oversized entries and bypass insertion if every candidate is in use. A zero budget disables shared reuse.
-4. Compare FIFO, LRU and LFU with deterministic ties. The [M5.4.1 scoring model](PREFIX_SCORING.md) ranks estimated marginal prefill milliseconds saved per retained byte, weighted by recent reuse. M5.4.2 connects it to live eviction. Use only past observations.
+4. Compare FIFO, LRU and LFU with deterministic ties. The [M5.4.1 scoring model](PREFIX_SCORING.md) ranks estimated marginal prefill milliseconds saved per retained byte, weighted by recent reuse. M5.4.2 exposes it as the opt-in `overlap` policy and compares short forced-eviction traces. Use only past observations.
 5. Test divergent suffixes, exact hits, collisions, cache reset, configuration changes, forced eviction, zero capacity and oversized entries. Compare every result with ordinary KV-only execution in the same precision. Assert the byte limit after each operation.
 
 ## M6 · Benchmark protocol

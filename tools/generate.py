@@ -21,7 +21,7 @@ def main():
     parser.add_argument("--next-prompt", action="append", default=[],
                         help="Additional independent prompt in the same engine process (repeatable)")
     parser.add_argument("--prefix-bytes", type=int, help="Retained snapshot budget for prefix mode")
-    parser.add_argument("--prefix-policy", choices=("fifo", "lru", "lfu"),
+    parser.add_argument("--prefix-policy", choices=("fifo", "lru", "lfu", "overlap"),
                         help="Prefix eviction policy (default: lru)")
     parser.add_argument("--plain", action="store_true", help="Complete text without chat formatting")
     parser.add_argument("--max-new-tokens", type=int, default=8)

@@ -1,5 +1,6 @@
-#include "prefix.hpp"
+#include "prefix_score.hpp"
 
+#include <memory>
 #include <tuple>
 
 namespace inferno::detail {
@@ -20,7 +21,7 @@ Match PrefixStore::find(Tokens prompt, bool simd) {
 }
 
 // Lower rank leaves first. A logical clock gives stable ties across modes.
-bool PrefixStore::precedes(const Usage& a, const Usage& b) const {
+bool PrefixStore::precedes(const ClassicUsage& a, const ClassicUsage& b) const {
     switch (policy_) {
     case EvictionPolicy::fifo:
         return a.inserted < b.inserted;
@@ -29,8 +30,10 @@ bool PrefixStore::precedes(const Usage& a, const Usage& b) const {
     case EvictionPolicy::lfu:
         return std::tie(a.hits, a.last_use, a.inserted) <
                std::tie(b.hits, b.last_use, b.inserted);
+    case EvictionPolicy::overlap:
+        break; // Requires the resident index to determine the fallback.
     }
-    throw std::logic_error("unknown eviction policy");
+    throw std::logic_error("expected a classic eviction policy");
 }
 
 void PrefixStore::account(const Index::value_type& entry, bool add) {
@@ -55,12 +58,22 @@ void PrefixStore::evict_one() {
     // Only scan when under pressure. Both execution modes share one cap.
     Index* owner = nullptr;
     Index::iterator victim;
-    for (auto& index : index_) {
+    std::optional<scoring::Score> lowest;
+    for (std::size_t mode = 0; mode < index_.size(); ++mode) {
+        auto& index = index_[mode];
         for (auto it = index.begin(); it != index.end(); ++it) {
-            if (!owner || precedes(it->second, victim->second)) {
-                owner = &index;
-                victim = it;
+            if (policy_ == EvictionPolicy::overlap) {
+                // A removal can change both neighbors' fallback lengths.
+                const auto score = scoring::score_entry(index, it, *costs_[mode],
+                                                         it->second.demand, clock_);
+                if (lowest && !score.evict_before(*lowest))
+                    continue;
+                lowest = score;
+            } else if (owner && !precedes(it->second.classic, victim->second.classic)) {
+                continue;
             }
+            owner = &index;
+            victim = it;
         }
     }
     if (!owner)
@@ -84,12 +97,27 @@ void PrefixStore::finish(const Match& match, std::size_t prompt_size, bool simd,
         node.emplace(staging.extract(it));
     }
 
+    const bool overlap = policy_ == EvictionPolicy::overlap;
+    if (overlap) {
+        // Every index starts empty, so its first access is a full miss.
+        // Freeze that scale until clear(). Untimed stores use a common unit.
+        if (!costs_[simd]) {
+            const double ms = result.prefill_ms - result.lookup_ms;
+            costs_[simd] = ms > 0 ? scoring::PrefillCost::smollm2(prompt_size, ms)
+                                  : scoring::PrefillCost::smollm2(1, 1);
+        }
+        ++clock_;
+    }
     stats_.prompt_tokens += prompt_size;
     stats_.reused_tokens += match.count;
     if (match.usage) {
         ++stats_.hits;
-        ++match.usage->hits;
-        match.usage->last_use = ++clock_;
+        if (overlap) {
+            match.usage->demand.record_hit(clock_);
+        } else {
+            ++match.usage->classic.hits;
+            match.usage->classic.last_use = ++clock_;
+        }
         if (match.count == prompt_size)
             ++stats_.exact_hits;
     } else {
@@ -107,8 +135,12 @@ void PrefixStore::finish(const Match& match, std::size_t prompt_size, bool simd,
                 evict_one();
                 ++result.evictions;
             }
-            const auto now = ++clock_;
-            node->mapped().inserted = node->mapped().last_use = now;
+            if (overlap) {
+                std::construct_at(&node->mapped().demand, clock_);
+            } else {
+                const auto now = ++clock_;
+                node->mapped().classic = {now, now, 0};
+            }
             const auto inserted = index_[simd].insert(std::move(*node));
             if (!inserted.inserted)
                 throw std::logic_error("duplicate snapshot admission");
@@ -125,6 +157,7 @@ void PrefixStore::clear() {
     for (auto& index : index_)
         index.clear();
     clock_ = 0;
+    costs_ = {};
     const auto budget = stats_.budget;
     stats_ = {};
     stats_.budget = budget;

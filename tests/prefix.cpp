@@ -84,7 +84,8 @@ void verify(const Weights& weights) {
     check(cold.snapshot_saved && cold.prefix_entries == 1 && cold.prefix_bytes > cold.kv_bytes,
           "cold snapshot missing");
     const auto one = cold.prefix_bytes;
-    for (auto policy : {EvictionPolicy::fifo, EvictionPolicy::lru, EvictionPolicy::lfu}) {
+    for (auto policy : {EvictionPolicy::fifo, EvictionPolicy::lru, EvictionPolicy::lfu,
+                        EvictionPolicy::overlap}) {
         PrefixSession limited(weights, one, policy);
         const auto admitted = compare(weights, limited, a, 0, 1);
         const auto duplicate = compare(weights, limited, a, 3, 1);

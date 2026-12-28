@@ -1,6 +1,7 @@
 #pragma once
 
 #include "layer_kv.hpp"
+#include "prefix_cost.hpp"
 #include "inferno/decoder.hpp"
 
 #include <algorithm>
@@ -73,9 +74,20 @@ public:
     }
 };
 
-struct Usage {
+struct ClassicUsage {
     std::uint64_t inserted, last_use, hits;
-    std::size_t bytes;
+};
+
+struct Usage {
+    // The session policy is immutable. Share the three words of history so
+    // all policies retain the same number of snapshots under the same cap.
+    union {
+        ClassicUsage classic;
+        scoring::Demand demand;
+    };
+    std::size_t bytes = 0;
+
+    Usage() : classic{} {}
 };
 
 struct Match {
@@ -127,7 +139,9 @@ class PrefixStore {
     PrefixStats stats_;
     std::uint64_t clock_ = 0;
 
-    bool precedes(const Usage& a, const Usage& b) const;
+    std::array<std::optional<scoring::PrefillCost>, 2> costs_;
+
+    bool precedes(const ClassicUsage& a, const ClassicUsage& b) const;
     void evict_one();
     void account(const Index::value_type& entry, bool add);
 public:

@@ -1,6 +1,6 @@
-# M5.4.1 · Estimating the cost of evicting a prompt
+# M5.4 · Estimating the cost of evicting a prompt
 
-The [scorer](../src/model/prefix_score.hpp) ranks resident snapshots by how much prefill work each one uniquely avoids per retained byte. It asks what the engine would have to recompute if this exact prompt returned immediately after eviction. Live policy selection and timing experiments belong to M5.4.2. The CLI still supports FIFO, LRU and LFU.
+The [scorer](../src/model/prefix_score.hpp) ranks resident snapshots by how much prefill work each one uniquely avoids per retained byte. It asks what the engine would have to recompute if this exact prompt returned immediately after eviction. Select `--prefix-policy overlap` or `EvictionPolicy::overlap` to use this score in a prefix session. LRU remains the default.
 
 ## Example
 
@@ -49,6 +49,12 @@ As a sanity check, the [M4 samples](../bench/m4-results.jsonl) give a median 37-
 
 A single common MAC scale cancels in relative rankings when restore cost is zero. With purely linear work, no overhead, no overlap and bytes proportional to length, the score reduces to decayed frequency ordering. The tests cover that limiting case.
 
+## Live policy (M5.4.2)
+
+The session fixes the model and weight format. The first successful prefix request in each effective execution mode is a full miss. Its prefill time less lookup time sets that mode's MAC scale until reset. When no positive duration is available, the fallback scale assigns 1 ms to a single-token prefill. Restore cost defaults to zero. Within one mode, the common scale cancels. Across modes, the initial measurement can change the ordering, particularly if the model is cold or the thread count later changes. Warm the model with KV requests and keep threads fixed for experiments.
+
+Only successful prefix requests advance the clock, including oversized misses. Charge the selected source once for a partial hit and initialize any admitted suffix extension at the same tick. The pending prompt cannot serve as a fallback during eviction. Each removal triggers a fresh comparison if more space is needed. Scalar and SIMD entries compete for one budget but can only restore from their own index. Clearing the session discards history and both cost estimates.
+
 ## Lookup and validation
 
 Search only the compatible token-ordered index. All keys sharing any given prefix are contiguous, so the predecessor and successor suffice after excluding the candidate. If a candidate is a strict prefix of a longer neighbor, only $L-1$ rows can be restored from that neighbor because the shorter endpoint lacks logits. A shorter neighbor can contribute its entire length. Equal keys are unique per index.
@@ -61,3 +67,18 @@ Run the [scoring tests](../tests/prefix_score.cpp) without model weights after c
 cmake --build build-m4 --target inferno_score_tests
 ctest --test-dir build-m4 -R prefix_score -V
 ```
+
+## Two controlled traces
+
+Run `python bench/overlap.py build-m4/inferno_generate.exe --runs 3` on the Windows Release build with INT8 weights and four threads. The [script](../bench/overlap.py) uses one output token, a warmed model, an empty cache per trace and 1,450,000 bytes of capacity. A, B and C are the six-token prompts above. D is an unrelated six-token prompt. The [samples](../bench/m5-overlap.jsonl) were collected with AVX2. Every generation matched its KV-only control for output IDs and stop reason. Peak retention was 1,419,744 bytes.
+
+Each trace begins with C, A, B, D. Admitting B credits A for five reused tokens. The cache holds only three prompts, so admitting D forces a choice. FIFO, LRU and LFU drop C. Overlap drops B because A can serve five of B's tokens. Only the fifth request changes between traces.
+
+| Policy | C returns, tokens reused | C returns, median TTFT (ms) | B returns, tokens reused | B returns, median TTFT (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| FIFO | 0 | 78.260 | 6 | 0.213 |
+| LRU | 0 | 111.783 | 6 | 0.210 |
+| LFU | 0 | 103.873 | 6 | 0.167 |
+| Overlap | 6 | 0.225 | 5 | 25.757 |
+
+TTFT measures the fifth request only. Timing varies even for the same amount of work. Median admission time on D ranged from 0.157 to 0.199 ms across these runs, including staging, ranking, removal and insertion. Three residents are too few to isolate the cost of scanning. These traces illustrate the trade-off between preserving unique work and keeping the exact endpoint. They cannot establish an overall winner.

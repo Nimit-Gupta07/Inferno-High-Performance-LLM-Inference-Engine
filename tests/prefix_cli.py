@@ -44,9 +44,9 @@ def policies(command):
     def prompt(token):
         return dict(input_ids=[token], max_new_tokens=1, cache="prefix", simd=True)
 
-    # All three policies see A B A C A. Only FIFO evicts A on the fourth request.
+    # All four policies see A B A C A. Only FIFO evicts A on the fourth request.
     requests = [prompt(i) for i in (11, 22, 11, 33, 11)]
-    for policy in ("fifo", "lru", "lfu"):
+    for policy in ("fifo", "lru", "lfu", "overlap"):
         replies = run([*command, "--prefix-policy", policy, "--prefix-bytes", "500000"], requests)
         for i, result in enumerate(replies):
             stats = result["prefix_stats"]

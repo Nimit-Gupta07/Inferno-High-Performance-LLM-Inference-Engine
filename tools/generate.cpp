@@ -20,7 +20,8 @@ inferno::EvictionPolicy parse_policy(std::string_view name) {
     if (name == "fifo") return inferno::EvictionPolicy::fifo;
     if (name == "lru") return inferno::EvictionPolicy::lru;
     if (name == "lfu") return inferno::EvictionPolicy::lfu;
-    throw std::invalid_argument("expected fifo, lru or lfu");
+    if (name == "overlap") return inferno::EvictionPolicy::overlap;
+    throw std::invalid_argument("expected fifo, lru, lfu or overlap");
 }
 
 Json handle(const inferno::Weights& weights, inferno::PrefixSession& session, std::string_view policy,
@@ -97,7 +98,7 @@ int main(int argc, char** argv) {
     const bool tracing = argc == 4 && std::string_view(argv[2]) == "--trace";
     if (argc < 2 || argc % 2 != 0) {
         std::cerr << "usage: inferno_generate WEIGHTS_DIR [--trace FILE | "
-                     "[--prefix-bytes N] [--prefix-policy fifo|lru|lfu]]\n";
+                     "[--prefix-bytes N] [--prefix-policy fifo|lru|lfu|overlap]]\n";
         return 2;
     }
     try {

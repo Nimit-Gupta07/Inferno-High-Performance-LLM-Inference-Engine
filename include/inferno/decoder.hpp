@@ -14,7 +14,7 @@ using Trace = std::function<void(Input)>;
 std::vector<float> forward(const Weights& weights, std::span<const int> ids,
                            const Trace& prompt_states = {});
 
-enum class EvictionPolicy { fifo, lru, lfu };
+enum class EvictionPolicy { fifo, lru, lfu, overlap };
 
 // Cumulative until clear(). The four byte categories are disjoint.
 struct PrefixStats {

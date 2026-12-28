@@ -130,7 +130,7 @@ The C++ matvec, decoder_block and generate APIs accept a trailing SIMD boolean a
 
 ## M5 prefix sessions
 
-Run `inferno_generate WEIGHTS_DIR [--prefix-bytes N] [--prefix-policy fifo|lru|lfu]` once per trusted stream. In C++ construct `PrefixSession session(weights)` and call `session.generate(ids, limit, threads, simd)` sequentially. Keep the same immutable weights alive throughout. Use one session per user, tokenizer/template revision and model. Start a fresh process or session when that context changes. The index separates effective scalar and AVX2 modes. Thread counts may vary because threads partition independent rows.
+Run `inferno_generate WEIGHTS_DIR [--prefix-bytes N] [--prefix-policy fifo|lru|lfu|overlap]` once per trusted stream. In C++ construct `PrefixSession session(weights)` and call `session.generate(ids, limit, threads, simd)` sequentially. Keep the same immutable weights alive throughout. Use one session per user, tokenizer/template revision and model. Start a fresh process or session when that context changes. The index separates effective scalar and AVX2 modes. Thread counts may vary because threads partition independent rows.
 
 Send each object on its own line. The final control request clears both indexes. Ordinary KV and off requests leave the indexes untouched.
 
@@ -150,13 +150,16 @@ Send each object on its own line. The final control request clears both indexes.
 
 ### M5.3 eviction and accounting
 
-Choose the budget and policy once per process. In C++, use `PrefixSession session(weights, budget, EvictionPolicy::lfu)`. Defaults are 128 MiB and LRU. The scalar and AVX2 indexes share a single budget and logical clock. For a successful request, a partial or exact hit increments the chosen entry's frequency and updates its last use. Admission starts a new entry at zero hits. When a request both hits and inserts, the hit comes first.
+Choose the budget and policy once per process. In C++, use `PrefixSession session(weights, budget, EvictionPolicy::lfu)`. Defaults are 128 MiB and LRU. The scalar and AVX2 indexes share a single budget and logical clock. For a successful request, a partial or exact hit increments the chosen entry's frequency and updates its last use. Admission starts a new entry at zero observed hits. Overlap scoring also assigns one initial unit of demand. When a request both hits and inserts, the hit comes first.
 
 | Policy | First victim | Tie-break |
 | --- | --- | --- |
 | FIFO | Oldest insertion | Unique insertion sequence |
 | LRU | Oldest last use, counting admission as use | Oldest insertion |
 | LFU | Fewest hits since insertion | Oldest last use, then oldest insertion |
+| Overlap | Lowest demand-weighted marginal prefill time per retained byte | Oldest last use, then oldest insertion |
+
+Select `EvictionPolicy::overlap` or `--prefix-policy overlap` for [M5.4 scoring](PREFIX_SCORING.md). The policy advances once per completed prefix request. It uses the first full prefill in each execution mode to scale costs until reset. Keep the thread count fixed for comparable timings. It recomputes scores from remaining residents after each eviction, before inserting the pending prompt.
 
 At the end of a successful generation the session evicts as many entries as necessary before inserting a fitting snapshot. A zero budget disables retention. A snapshot larger than the entire budget is skipped without eviction. An oversized prompt may still reuse a smaller prefix. Active snapshots are protected by single-request execution. Recursive generation and clearing from a callback are rejected. Failed generation leaves usage, entries and counters unchanged.
 
@@ -183,5 +186,6 @@ Each stored token uses 46,080 KV bytes and one integer ID. Each snapshot stores 
 | FIFO | 0, 0, 1, 0, 1, 1 | 3 | 1 |
 | LRU | 0, 0, 1, 0, 0, 1 | 2 | 2 |
 | LFU | 0, 0, 1, 0, 0, 0 | 1 | 3 |
+| Overlap | 0, 0, 1, 0, 0, 0 | 1 | 3 |
 
 This short trace checks the policy rules. It deliberately favors FIFO. Workload-level comparisons belong to M5.5.

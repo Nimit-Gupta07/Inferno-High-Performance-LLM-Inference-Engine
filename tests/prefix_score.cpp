@@ -106,6 +106,15 @@ void rescoring() {
     rejects([&] { rank(a); });
     index[{1,2,3}].bytes = 500;
     check(rank({1,2,3}).overlap == 2 && rank(b).overlap == 3, "endpoint logits");
+
+    // Exercise near-context-length keys without allocating hundreds of MiB of KV.
+    IDs left(max_positions - 1, 40), right = left;
+    right.back() = 41;
+    index[left].bytes = index[right].bytes = 1000;
+    check(rank(left).overlap == left.size() - 1 && rank(right).overlap == left.size() - 1,
+          "long sibling overlap");
+    index.erase(left);
+    check(rank(right).overlap == 0, "long sibling removal");
 }
 
 // Use the same node type and measured charge as the M5.3 index. The
